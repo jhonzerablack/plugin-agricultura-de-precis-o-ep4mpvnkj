@@ -1,0 +1,16 @@
+[general]
+name=Agricultura de Precisão - Índices RGB
+qgisMinimumVersion=3.0
+description=Cálculo de índices de vegetação visíveis (VARI, ExG, GLI e TGI) para drones RGB e sincronização automática com o Painel Web.
+version=1.0.0
+author=Equipe Agricultura de Precisão
+email=contato@agriculturadeprecisao.com.br
+about=Plugin desenvolvido para QGIS 3.x que realiza o processamento de ortomosaicos e imagens aéreas obtidas por drones com câmera RGB comum. Calcula automaticamente os índices de vegetação visíveis VARI (Visible Atmospherically Resistant Index), ExG (Excess Green Index), GLI (Green Leaf Index) e TGI (Triangular Greenness Index), gera camadas raster no projeto e permite enviar as métricas estatísticas calculadas diretamente para o seu Painel Web via conexão HTTP segura.
+tracker=https://github.com/agricultura-de-precisao/plugin-qgis/issues
+repository=https://github.com/agricultura-de-precisao/plugin-qgis
+tags=agricultura,drone,rgb,vari,exg,gli,tgi,vegetacao,sensoriamento remoto,indices
+homepage=https://plugin-agricultura-de-precisao-4a23d.shrd01.internal.goskip.dev
+category=Raster
+icon=icon.png
+experimental=False
+deprecated=False
