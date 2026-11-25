@@ -110,6 +110,10 @@ const pluginFiles = [
   'public/plugin_qgis/agricultura_precisao/plugin.py',
   'public/plugin_qgis/agricultura_precisao/dialog.py',
   'public/plugin_qgis/agricultura_precisao/indices.py',
+  'public/plugin_qgis/agricultura_precisao/terreno.py',
+  'public/plugin_qgis/agricultura_precisao/camadas_resultado.py',
+  'public/plugin_qgis/agricultura_precisao/relatorio_mapa.py',
+  'public/plugin_qgis/agricultura_precisao/terreno_dialog.py',
   'public/plugin_qgis/agricultura_precisao/README.md',
   'public/plugin_qgis/agricultura_precisao/icon.svg',
 ]

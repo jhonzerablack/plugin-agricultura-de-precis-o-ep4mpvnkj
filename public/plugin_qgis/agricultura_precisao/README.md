@@ -1,8 +1,13 @@
-# Plugin Agricultura de Precisão para QGIS 3.x
+# Plugin Agricultura de Precisão para QGIS 3.x (v1.1.0)
 
-Este plugin calcula índices de vegetação visíveis para ortomosaicos obtidos por **drones com câmera RGB** e envia automaticamente os resultados estatísticos para o seu **Painel Web de Agricultura de Precisão**.
+Este plugin tem **dois módulos**:
 
-## Índices de Vegetação Calculados:
+1. **Índices de Vegetação** — calcula índices visíveis para ortomosaicos obtidos por **drones com câmera RGB** e envia os resultados estatísticos para o seu **Painel Web de Agricultura de Precisão**.
+2. **Análise de Terreno** — a partir do **MDE (modelo digital de elevação)**, gera mapas de declividade, rede de drenagem e comportamento dos terraços, com **relatório profissional exportável em PNG/JPG**.
+
+---
+
+## Módulo 1 — Índices de Vegetação Calculados:
 1. **VARI (Visible Atmospherically Resistant Index)**:
    - Fórmula: `(G - R) / (G + R - B)`
    - Indicado para estimar a fração de cobertura vegetal verde mitigando efeitos atmosféricos.
@@ -16,6 +21,20 @@ Este plugin calcula índices de vegetação visíveis para ortomosaicos obtidos 
    - Fórmula: `G - 0.39*R - 0.61*B`
    - Excelente correlação com teor de clorofila foliar em culturas agrícolas sem necessidade de infravermelho.
 
+## Módulo 2 — Análise de Terreno (novo na v1.1.0):
+1. **Mapa de Declividade (classes Embrapa)**:
+   - Calculada por gradiente de Horn (1981) sobre o MDE.
+   - Classes: `0–3% Plano`, `3–8% Suave ondulado`, `8–20% Ondulado`, `20–45% Forte ondulado` (e `>45% Montanhoso`).
+   - Percentual de área calculado pixel a pixel para cada classe.
+2. **Mapa da Rede de Drenagem (D8 + Strahler)**:
+   - Direção do fluxo por D8, platôs resolvidos por Priority-Flood, acumulação topológica e **ordem de canal Strahler**.
+   - Linhas estilizadas por ordem (cor e espessura crescentes) com **extensão em km por ordem**.
+3. **Mapa de Comportamento dos Terraços**:
+   - Usa a camada vetorial de terraços desenhada/importada pelo usuário.
+   - Cascata por cota: classifica cada terraço como **água retida**, **transbordada recebida a montante** ou **transbordada para fora**, com % retida/transbordada.
+4. **Relatório profissional (PNG/JPG)**:
+   - Cabeçalho com título e talhão, legenda com cores e **percentuais de área**, **rosa dos ventos (norte)**, **barra de escala gráfica**, carimbo de dados (MDE, CRS, área, data) e rodapé com créditos — um A4 paisagem por tema, no estilo dos relatórios de campo.
+
 ---
 
 ## Como Instalar no QGIS 3.x (Passo a Passo):
@@ -28,20 +47,20 @@ Este plugin calcula índices de vegetação visíveis para ortomosaicos obtidos 
 5. No campo **Arquivo ZIP**, clique no botão com três pontos `...` e selecione o arquivo baixado `agricultura_precisao_qgis.zip`.
 6. Clique no botão **Instalar Complemento**.
 7. O QGIS confirmará a instalação com uma notificação verde no topo: *"Complemento instalado com sucesso"*.
-8. Um novo ícone de folha verde aparecerá na barra de ferramentas e no menu **Raster** > **Agricultura de Precisão**.
+8. Dois itens aparecerão no menu **Raster** > **Agricultura de Precisão**: **Índices de Vegetação** e **Análise de Terreno**.
 
 ### Método 2: Descompactar na pasta de plugins do usuário
 Se preferir copiar manualmente, descompacte a pasta `agricultura_precisao` no diretório de complementos do seu sistema operacional:
 - **Windows**: `C:\Users\<Seu_Usuario>\AppData\Roaming\QGIS\QGIS3\profiles\default\python\plugins\`
 - **Linux**: `~/.local/share/QGIS/QGIS3/profiles/default/python/plugins/`
 - **macOS**: `~/Library/Application Support/QGIS/QGIS3/profiles/default/python/plugins/`
-Após colar a pasta, feche e reabra o QGIS, vá em **Complementos** > **Instalados** e marque a caixa de seleção ao lado de **Agricultura de Precisão - Índices RGB**.
+Após colar a pasta, feche e reabra o QGIS, vá em **Complementos** > **Instalados** e marque a caixa de seleção ao lado de **Agricultura de Precisão**.
 
 ---
 
-## Como Usar o Plugin no QGIS:
+## Como Usar — Índices de Vegetação:
 1. Abra seu projeto no QGIS e adicione o ortomosaico RGB (GeoTIFF) do seu voo de drone.
-2. Clique no ícone do plugin na barra de ferramentas ou no menu **Raster** > **Agricultura de Precisão**.
+2. Clique no ícone do plugin na barra de ferramentas ou no menu **Raster** > **Agricultura de Precisão** > **Índices de Vegetação**.
 3. Na janela do plugin:
    - Selecione a camada raster RGB ativa no menu suspenso.
    - Verifique o mapeamento das bandas (por padrão: Banda 1 = Vermelho, Banda 2 = Verde, Banda 3 = Azul).
@@ -55,9 +74,25 @@ Após colar a pasta, feche e reabra o QGIS, vá em **Complementos** > **Instalad
    - Clique em **"Sincronizar com o Painel Web"**.
 6. Pronto! Ao acessar seu Painel Web no navegador, o resultado estará imediatamente gravado no histórico da talha e no painel geral.
 
+## Como Usar — Análise de Terreno:
+1. Adicione ao projeto o **MDE** do talhão (GeoTIFF de elevação, ex.: drone com RTK, MDE do drone ou SRTM/TOPODATA reprojetado para CRS métrico, como UTM/SIRGAS 2000).
+2. *(Opcional)* Desenhe ou importe a camada de **terraços** (polígonos) — ela habilita o terceiro mapa.
+3. Abra o menu **Raster** > **Agricultura de Precisão** > **Análise de Terreno** (aba **Análise de Terreno** da janela do plugin).
+4. Selecione o MDE, a camada de terraços (se houver) e ajuste:
+   - **Área mínima de contribuição** para nascer um canal (padrão 0,5 ha);
+   - **Equidistância das curvas de nível** (padrão 5 m).
+5. Clique em **"Gerar Mapas e Relatório de Terreno"**. O plugin cria no projeto:
+   - raster de declividade colorido pelas classes Embrapa;
+   - curvas de nível do MDE;
+   - rede de drenagem vetorial por ordem Strahler;
+   - terraços coloridos por comportamento hídrico.
+6. Em **2. Resultados da Última Análise**, confira os resumos (percentuais por classe, km por ordem, % retida/transbordada).
+7. Clique em **"Exportar Relatórios Agora"**, escolha a pasta, informe o nome do talhão e o formato (**PNG** ou **JPG**) — cada mapa sai como um A4 paisagem completo, pronto para imprimir ou enviar.
+
 ---
 
 ## Suporte e Requisitos:
-- **Requisitos**: QGIS 3.16 ou superior (Python 3.7+ integrado ao QGIS com NumPy).
-- **Formatos de imagem suportados**: GeoTIFF, ECW, JP2, PNG georreferenciado e JPG georreferenciado com bandas RGB.
+- **Requisitos**: QGIS 3.16 ou superior (Python 3.7+ integrado ao QGIS com NumPy; GDAL incluído no QGIS).
+- **Formatos suportados**: GeoTIFF, ECW, JP2, PNG/JPG georreferenciado (ortomosaicos RGB e MDEs).
+- **MDE**: recomenda-se CRS métrico (UTM/SIRGAS 2000) — CRS em graus subestima a declividade.
 - **Desenvolvido para**: Drones agrícolas convencionais (DJI Mini, Air, Phantom, Mavic, Autel EVO, etc.).

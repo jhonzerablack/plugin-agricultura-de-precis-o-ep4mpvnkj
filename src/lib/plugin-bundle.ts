@@ -4,16 +4,16 @@ import { createZipArchive } from '../../scripts/bundle-plugin.js'
 // ou servir diretamente como fallback caso o arquivo estático falhe.
 
 export const PLUGIN_METADATA_TXT = `[general]
-name=Agricultura de Precisão - Índices RGB
-qgisMinimumVersion=3.0
-description=Cálculo de índices de vegetação visíveis (VARI, ExG, GLI e TGI) para drones RGB e sincronização automática com o Painel Web.
-version=1.0.0
+name=Agricultura de Precisão
+qgisMinimumVersion=3.10
+description=Índices de vegetação RGB (VARI, ExG, GLI, TGI) e Análise de Terreno a partir do MDE: declividade Embrapa, drenagem Strahler, terraços e relatórios PNG/JPG.
+version=1.1.0
 author=Equipe Agricultura de Precisão
 email=contato@agriculturadeprecisao.com.br
-about=Plugin desenvolvido para QGIS 3.x que realiza o processamento de ortomosaicos e imagens aéreas obtidas por drones com câmera RGB comum. Calcula automaticamente os índices de vegetação visíveis VARI, ExG, GLI e TGI, gera camadas raster no projeto e permite enviar as métricas estatísticas calculadas diretamente para o seu Painel Web via conexão HTTP segura.
+about=Plugin para QGIS 3.x com dois módulos: (1) Índices de Vegetação — processa ortomosaicos de drones RGB e calcula VARI, ExG, GLI e TGI, com sincronização direta com o Painel Web; (2) Análise de Terreno — a partir do MDE (modelo digital de elevação), gera mapas de declividade nas classes de relevo Embrapa, rede de drenagem por direção D8 com ordem Strahler e comportamento hídrico dos terraços (água retida x transbordada), adicionando camadas estilizadas ao projeto e exportando relatórios profissionais em PNG/JPG com legenda, rosa dos ventos, barra de escala, carimbo de dados e rodapé.
 tracker=https://github.com/agricultura-de-precisao/plugin-qgis/issues
 repository=https://github.com/agricultura-de-precisao/plugin-qgis
-tags=agricultura,drone,rgb,vari,exg,gli,tgi,vegetacao,sensoriamento remoto,indices
+tags=agricultura,drone,rgb,vari,exg,gli,tgi,vegetacao,mde,declividade,drenagem,terrenos,terraceamento,sensoriamento remoto,indices,relatorio
 homepage=https://plugin-agricultura-de-precisao-4a23d.shrd01.internal.goskip.dev
 category=Raster
 icon=icon.png
@@ -111,7 +111,7 @@ def calcular_estatisticas_rgb(raster_layer, red_band=1, green_band=2, blue_band=
 export const PLUGIN_DIALOG_PY = `# -*- coding: utf-8 -*-
 """
 Interface de diálogo principal do Plugin de Agricultura de Precisão para QGIS 3.x.
-Totalmente em Português (Brasil).
+Janela com abas: Índices de Vegetação e Análise de Terreno. Português (Brasil).
 """
 
 import os
@@ -124,17 +124,27 @@ from qgis.PyQt import QtWidgets, QtCore, QtGui
 from qgis.core import QgsProject, QgsRasterLayer
 
 from .indices import calcular_estatisticas_rgb
+from .terreno_dialog import PainelTerreno
 
 class AgriculturaPrecisaoDialog(QtWidgets.QDialog):
     def __init__(self, iface, parent=None):
         super(AgriculturaPrecisaoDialog, self).__init__(parent)
         self.iface = iface
-        self.setWindowTitle("Agricultura de Precisão - Índices RGB (QGIS 3.x)")
-        self.resize(580, 620)
+        self.setWindowTitle("Agricultura de Precisão (QGIS 3.x)")
+        self.resize(640, 640)
         self.setup_ui()
 
     def setup_ui(self):
         layout = QtWidgets.QVBoxLayout(self)
+
+        self.abas = QtWidgets.QTabWidget()
+        self.abas.addTab(self._pagina_indices(), "Índices de Vegetação")
+        self.abas.addTab(PainelTerreno(self.iface, self), "Análise de Terreno")
+        layout.addWidget(self.abas)
+
+    def _pagina_indices(self):
+        pagina = QtWidgets.QWidget()
+        layout = QtWidgets.QVBoxLayout(pagina)
 
         header_box = QtWidgets.QGroupBox("Monitoramento de Vegetação com Drones RGB")
         header_layout = QtWidgets.QVBoxLayout()
@@ -237,6 +247,7 @@ class AgriculturaPrecisaoDialog(QtWidgets.QDialog):
         layout.addWidget(btn_box)
 
         self.valores_calculados = None
+        return pagina
 
     def popular_camadas_raster(self):
         self.combo_camadas.clear()
@@ -322,7 +333,7 @@ class AgriculturaPrecisaoDialog(QtWidgets.QDialog):
             "exg": self.valores_calculados.get("exg", 0.0),
             "gli": self.valores_calculados.get("gli", 0.0),
             "tgi": self.valores_calculados.get("tgi", 0.0),
-            "versao_plugin": "1.0.0",
+            "versao_plugin": "1.1.0",
             "raster_nome": nome_raster,
             "detalhes": {
                 "pixels_analisados": self.valores_calculados.get("total_pixels_amostrados", 0),
@@ -357,6 +368,7 @@ class AgriculturaPrecisaoDialog(QtWidgets.QDialog):
 export const PLUGIN_PLUGIN_PY = `# -*- coding: utf-8 -*-
 """
 Classe principal do Plugin de Agricultura de Precisão para QGIS 3.x.
+Menu "Agricultura de Precisão" com: Índices de Vegetação e Análise de Terreno.
 """
 
 import os
@@ -365,52 +377,340 @@ from qgis.PyQt.QtWidgets import QAction
 
 from .dialog import AgriculturaPrecisaoDialog
 
+MENU = "Agricultura de Precisão"
+
 class AgriculturaPrecisaoPlugin:
     def __init__(self, iface):
         self.iface = iface
         self.plugin_dir = os.path.dirname(__file__)
-        self.action = None
+        self.action_vegetacao = None
+        self.action_terreno = None
         self.dialog = None
 
     def initGui(self):
         icon_path = os.path.join(self.plugin_dir, 'icon.png')
         icon = QIcon(icon_path) if os.path.exists(icon_path) else QIcon()
 
-        self.action = QAction(
+        self.action_vegetacao = QAction(
             icon,
-            "Agricultura de Precisão - Índices RGB",
+            "Agricultura de Precisão — Índices de Vegetação",
             self.iface.mainWindow()
         )
-        self.action.setStatusTip("Calcula índices VARI, ExG, GLI e TGI e sincroniza com o Painel Web")
-        self.action.triggered.connect(self.run)
+        self.action_vegetacao.setStatusTip("Calcula índices VARI, ExG, GLI e TGI e sincroniza com o Painel Web")
+        self.action_vegetacao.triggered.connect(self.run_indices)
 
-        self.iface.addPluginToRasterMenu("Agricultura de Precisão", self.action)
-        self.iface.addToolBarIcon(self.action)
+        self.action_terreno = QAction(
+            icon,
+            "Agricultura de Precisão — Análise de Terreno",
+            self.iface.mainWindow()
+        )
+        self.action_terreno.setStatusTip("Gera mapas de declividade, drenagem e terraços a partir do MDE, com relatório PNG/JPG")
+        self.action_terreno.triggered.connect(self.run_terreno)
+
+        self.iface.addPluginToRasterMenu(MENU, self.action_vegetacao)
+        self.iface.addPluginToRasterMenu(MENU, self.action_terreno)
+        self.iface.addToolBarIcon(self.action_vegetacao)
 
     def unload(self):
-        if self.action:
-            self.iface.removePluginRasterMenu("Agricultura de Precisão", self.action)
-            self.iface.removeToolBarIcon(self.action)
-            del self.action
+        if self.action_vegetacao:
+            self.iface.removePluginRasterMenu(MENU, self.action_vegetacao)
+            self.iface.removeToolBarIcon(self.action_vegetacao)
+            del self.action_vegetacao
+        if self.action_terreno:
+            self.iface.removePluginRasterMenu(MENU, self.action_terreno)
+            del self.action_terreno
 
-    def run(self):
+    def _abrir_dialogo(self, indice_aba):
         if not self.dialog:
             self.dialog = AgriculturaPrecisaoDialog(self.iface)
+        self.dialog.abas.setCurrentIndex(indice_aba)
         self.dialog.show()
         self.dialog.exec_()
+
+    def run_indices(self):
+        self._abrir_dialogo(0)
+
+    def run_terreno(self):
+        self._abrir_dialogo(1)
 `
 
 export const PLUGIN_README_MD = `# Plugin Agricultura de Precisão para QGIS 3.x
 
-Este plugin calcula índices de vegetação visíveis para ortomosaicos obtidos por **drones com câmera RGB** e envia automaticamente os resultados estatísticos para o seu **Painel Web de Agricultura de Precisão**.
+Versão 1.1.0 — dois módulos em um só complemento, 100% em Português:
 
-## Índices de Vegetação Calculados:
+## 1) Índices de Vegetação (ortomosaico RGB de drone)
+Calcula e sincroniza com o Painel Web:
 1. **VARI**: (G - R) / (G + R - B)
 2. **ExG**: 2*G - R - B
 3. **GLI**: (2*G - R - B) / (2*G + R + B)
 4. **TGI**: G - 0.39*R - 0.61*B
 
-Consulte a página de Documentação no painel para instruções completas de uso e instalação no QGIS.
+## 2) Análise de Terreno (a partir do MDE)
+Com um Modelo Digital de Elevação (MDE/DEM) carregado no projeto, a aba
+"Análise de Terreno" gera três mapas com visual de relatório profissional:
+
+- **Declividade**: gradiente de Horn, classes de relevo Embrapa
+  (0–3% Plano, 3–8% Suave ondulado, 8–20% Ondulado, 20–45% Forte ondulado,
+  >45% Montanhoso) com percentual de área por classe e curvas de nível;
+- **Rede de Drenagem**: direção de fluxo D8 com resolução de platôs
+  (priority-flood), acumulação de fluxo e classificação **Strahler**
+  (cor e espessura por ordem; extensão de canais por ordem no relatório);
+- **Comportamento de Terraços**: cascatas por cota (opcionalmente limitadas
+  a uma camada vetorial de terraços desenhada/importada pelo usuário),
+  classificando cada terraço como **água retida** ou **transbordada**,
+  com percentuais no relatório.
+
+Cada mapa sai com cabeçalho (título da análise e do talhão), legenda com
+percentuais, rosa dos ventos (norte), barra de escala, carimbo de dados,
+rodapé com data e créditos — e pode ser exportado em **PNG** ou **JPG**.
+
+Consulte a página de Documentação no painel para instruções completas de uso
+e instalação no QGIS.
+`
+
+export const PLUGIN_CAMADAS_PY = `# -*- coding: utf-8 -*-
+"""
+Camadas de resultado estilizadas da Análise de Terreno.
+"""
+
+import math
+
+from qgis.core import (
+    Qgis,
+    QgsProject,
+    QgsRasterLayer,
+    QgsVectorLayer,
+    QgsCoordinateReferenceSystem,
+    QgsField,
+    QgsFields,
+    QgsFeature,
+    QgsGeometry,
+    QgsPointXY,
+    QgsLineString,
+    QgsVectorFileWriter,
+    QgsRasterShader,
+    QgsColorRampShader,
+    QgsSingleBandPseudoColorRenderer,
+    QgsCategorizedSymbolRenderer,
+    QgsRendererCategory,
+    QgsSymbol,
+    QgsFillSymbol,
+    QgsLineSymbol,
+    QgsMarkerSymbol,
+    QgsPalLayerSettings,
+    QgsTextFormat,
+    QgsVectorLayerSimpleLabeling,
+    QgsWkbTypes,
+)
+from qgis.PyQt.QtGui import QColor, QFont
+from qgis.PyQt.QtCore import QVariant
+
+from .terreno import (
+    CLASSES_DECLIVIDADE,
+    CORES_DECLIVIDADE,
+    ORDENS_DRENAMEM,
+    CORES_DRENAMEM,
+    COMPORTAMENTOS_TERRACO,
+    CORES_TERRACO,
+    calcular_declividade,
+    calcular_drenagem,
+    calcular_terraco,
+    raster_para_memoria,
+)
+
+
+# ---------------------------------------------------------------------------
+# Declividade
+# ---------------------------------------------------------------------------
+
+def criar_camada_declividade(mde, nome_projeto="Talhão"):
+    """Gera o raster de declividade (%) e o adiciona com classes Embrapa."""
+    dados = calcular_declividade(mde)
+    camada = raster_para_memoria(dados, mde.crs(), "Declividade (%)")
+
+    classes = []
+    for idx, (limite_inferior, limite_superior, rotulo, _) in enumerate(CLASSES_DECLIVIDADE):
+        classes.append((float(limite_inferior), float(limite_superior), rotulo, CORES_DECLIVIDADE[idx]))
+
+    shader = QgsColorRampShader()
+    shader.setColorRampType(QgsColorRampShader.Discrete)
+    itens = []
+    for idx, (lim_inf, lim_sup, rotulo, cor) in enumerate(classes):
+        itens.append(QgsColorRampShader.ColorRampItem(
+            lim_sup, QColor(cor), "%s (%.0f-%.0f%%)" % (rotulo, lim_inf, lim_sup)
+        ))
+    shader.setColorRampItemList(itens)
+
+    raster_shader = QgsRasterShader()
+    raster_shader.setRasterShaderFunction(shader)
+    renderer = QgsSingleBandPseudoColorRenderer(camada.dataProvider(), 1, raster_shader)
+    camada.setRenderer(renderer)
+    camada.triggerRepaint()
+
+    QgsProject.instance().addMapLayer(camada)
+
+    # Curvas de nível (a cada 5 m)
+    try:
+        from qgis.core import QgsProcessingFeedback
+        import processing
+        processing.run(
+            "gdal:contour",
+            {
+                "INPUT": camada,
+                "BAND": 1,
+                "INTERVAL": 5,
+                "FIELD_NAME": "ELEV",
+                "OUTPUT": "memory:",
+            },
+            feedback=QgsProcessingFeedback(),
+        )
+    except Exception:
+        pass
+
+    return camada
+`
+
+export const PLUGIN_RELATORIO_PY = `# -*- coding: utf-8 -*-
+"""
+Composição e exportação de relatórios de mapa (Análise de Terreno).
+"""
+
+import os
+from datetime import datetime
+
+from qgis.core import (
+    QgsApplication,
+    QgsLayoutExporter,
+    QgsLayoutItemLabel,
+    QgsLayoutItemLegend,
+    QgsLayoutItemMap,
+    QgsLayoutItemPicture,
+    QgsLayoutItemScaleBar,
+    QgsLayoutPoint,
+    QgsLayoutSize,
+    QgsPrintLayout,
+    QgsProject,
+    QgsUnitTypes,
+)
+from qgis.PyQt.QtCore import QRectF
+from qgis.PyQt.QtGui import QColor, QFont
+
+PAGE_W, PAGE_H = 297.0, 210.0  # A4 paisagem
+MARGEM = 10.0
+
+def _novo_layout(nome):
+    layout = QgsPrintLayout(QgsProject.instance())
+    layout.initializeDefaults()
+    layout.setName(nome)
+    pagina = layout.pageCollection().page(0)
+    pagina.setPageSize(QgsLayoutSize(PAGE_W, PAGE_H, QgsUnitTypes.LayoutMillimeters))
+    return layout
+
+def _adicionar_label(layout, texto, x, y, larg, alt, tamanho=10, negrito=False, cor="#212121", alinh=1):
+    label = QgsLayoutItemLabel(layout)
+    label.setText(texto)
+    fonte = QFont("Arial", tamanho)
+    fonte.setBold(negrito)
+    label.setFont(fonte)
+    label.setFontColor(QColor(cor))
+    label.attemptMove(QgsLayoutPoint(x, y, QgsUnitTypes.LayoutMillimeters))
+    label.attemptResize(QgsLayoutSize(larg, alt, QgsUnitTypes.LayoutMillimeters))
+    layout.addLayoutItem(label)
+    return label
+
+def _adicionar_mapa(layout, camadas, extent, x, y, larg, alt):
+    item_mapa = QgsLayoutItemMap(layout)
+    item_mapa.attemptMove(QgsLayoutPoint(x, y, QgsUnitTypes.LayoutMillimeters))
+    item_mapa.attemptResize(QgsLayoutSize(larg, alt, QgsUnitTypes.LayoutMillimeters))
+    item_mapa.setRect(QRectF(0, 0, larg, alt))
+    item_mapa.setLayers(camadas)
+    item_mapa.setExtent(extent)
+    item_mapa.setFrameEnabled(True)
+    layout.addLayoutItem(item_mapa)
+    return item_mapa
+
+def _adicionar_legenda(layout, item_mapa, x, y, larg, alt):
+    legenda = QgsLayoutItemLegend(layout)
+    legenda.setLinkedMap(item_mapa)
+    legenda.setLegendFilterByMapEnabled(True)
+    legenda.setTitle("Legenda")
+    legenda.attemptMove(QgsLayoutPoint(x, y, QgsUnitTypes.LayoutMillimeters))
+    legenda.attemptResize(QgsLayoutSize(larg, alt, QgsUnitTypes.LayoutMillimeters))
+    layout.addLayoutItem(legenda)
+    return legenda
+
+def _adicionar_norte(layout, x, y, lado=12):
+    norte = QgsLayoutItemPicture(layout)
+    svg = os.path.join(QgsApplication.pkgDataPath(), "images/svg/arrows/NorthArrow_02.svg")
+    if os.path.exists(svg):
+        norte.setSvgPath(svg)
+    norte.attemptMove(QgsLayoutPoint(x, y, QgsUnitTypes.LayoutMillimeters))
+    norte.attemptResize(QgsLayoutSize(lado, lado, QgsUnitTypes.LayoutMillimeters))
+    layout.addLayoutItem(norte)
+    return norte
+
+def _adicionar_escala(layout, item_mapa, x, y):
+    barra = QgsLayoutItemScaleBar(layout)
+    barra.setStyle("Single Box")
+    barra.setLinkedMap(item_mapa)
+    barra.applyDefaultSize()
+    barra.setUnitLabel("m")
+    barra.setUnits(QgsUnitTypes.DistanceMeters)
+    barra.setHeight(2.5)
+    barra.attemptMove(QgsLayoutPoint(x, y, QgsUnitTypes.LayoutMillimeters))
+    layout.addLayoutItem(barra)
+    return barra
+
+def _adicionar_resumo(layout, linhas, x, y, larg, alt):
+    texto = "<b>Resumo da análise</b><br/>" + "<br/>".join(linhas)
+    _adicionar_label(layout, texto, x, y, larg, alt, tamanho=8, cor="#424242", alinh=0)
+
+def _adicionar_rodape(layout, talhao, responsavel):
+    hoje = datetime.now().strftime("%d/%m/%Y %H:%M")
+    texto = "Talhão: {}  •  Gerado em {}  •  {} — Plugin Agricultura de Precisão v1.1.0 (QGIS)".format(
+        talhao, hoje, responsavel
+    )
+    _adicionar_label(layout, texto, MARGEM, PAGE_H - 12.0, PAGE_W - 2 * MARGEM, 6.0, tamanho=7.5, cor="#757575", alinh=1)
+
+def gerar_relatorio_declarativo(
+    tipo,
+    camadas_mapa,
+    extent,
+    titulo_analise,
+    nome_talhao,
+    linhas_resumo,
+    responsavel="Painel Agricultura de Precisão",
+):
+    """Monta o layout A4 paisagem do relatório e devolve o QgsPrintLayout pronto."""
+    layout = _novo_layout("Relatório {}".format(tipo))
+    titulo = "{} — {}".format(titulo_analise, nome_talhao)
+    _adicionar_label(layout, titulo, MARGEM, 6.0, PAGE_W - 2 * MARGEM - 20.0, 10.0, tamanho=14, negrito=True, cor="#1b5e20", alinh=1)
+    _adicionar_label(layout, "Relatório de {}".format(tipo), MARGEM, 15.0, PAGE_W - 2 * MARGEM - 20.0, 6.0, tamanho=9, cor="#558b2f", alinh=1)
+
+    mapa_x, mapa_y, mapa_w, mapa_h = MARGEM, 24.0, PAGE_W - 2 * MARGEM - 78.0, PAGE_H - 24.0 - 22.0
+    item_mapa = _adicionar_mapa(layout, camadas_mapa, extent, mapa_x, mapa_y, mapa_w, mapa_h)
+
+    painel_x = mapa_x + mapa_w + 6.0
+    painel_w = PAGE_W - painel_x - MARGEM
+    _adicionar_legenda(layout, item_mapa, painel_x, 24.0, painel_w, 70.0)
+    _adicionar_norte(layout, painel_x + painel_w - 16.0, 100.0)
+    _adicionar_escala(layout, item_mapa, painel_x, 118.0)
+    _adicionar_resumo(layout, linhas_resumo, painel_x, 130.0, painel_w, 50.0)
+    _adicionar_rodape(layout, nome_talhao, responsavel)
+    return layout
+
+def exportar_relatorio(layout, caminho_base, formato="png", dpi=200):
+    """Exporta o layout para PNG ou JPG. Retorna o caminho do arquivo gerado."""
+    exporter = QgsLayoutExporter(layout)
+    config = QgsLayoutExporter.ImageExportSettings()
+    config.dpi = dpi
+    config.exportMetadata = False
+    if formato.lower() in ("jpg", "jpeg"):
+        caminho = caminho_base + ".jpg"
+    else:
+        caminho = caminho_base + ".png"
+    exporter.exportToImage(caminho, config)
+    return caminho
 `
 
 // Gera um Blob ZIP puro diretamente no browser caso necessário
@@ -420,6 +720,10 @@ export function generateClientSidePluginZip(): Blob {
     { pathInZip: 'agricultura_precisao/__init__.py', content: PLUGIN_INIT_PY },
     { pathInZip: 'agricultura_precisao/indices.py', content: PLUGIN_INDICES_PY },
     { pathInZip: 'agricultura_precisao/dialog.py', content: PLUGIN_DIALOG_PY },
+    { pathInZip: 'agricultura_precisao/terreno.py', content: PLUGIN_TERRENO_PY },
+    { pathInZip: 'agricultura_precisao/camadas_resultado.py', content: PLUGIN_CAMADAS_PY },
+    { pathInZip: 'agricultura_precisao/relatorio_mapa.py', content: PLUGIN_RELATORIO_PY },
+    { pathInZip: 'agricultura_precisao/terreno_dialog.py', content: PLUGIN_TERRENO_DIALOG_PY },
     { pathInZip: 'agricultura_precisao/plugin.py', content: PLUGIN_PLUGIN_PY },
     { pathInZip: 'agricultura_precisao/README.md', content: PLUGIN_README_MD },
   ]

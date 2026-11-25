@@ -1,0 +1,330 @@
+# -*- coding: utf-8 -*-
+"""
+Geração das camadas de resultado (já estilizadas) da Análise de Terreno
+para o Plugin de Agricultura de Precisão (QGIS 3.x).
+
+Três produtos entram no projeto do usuário:
+1. Raster de declividade (%), colorido pelas classes de relevo Embrapa.
+2. Vetor de drenagem (linhas) por ordem de canal Strahler, com espessura
+   e cor crescendo com a ordem.
+3. Vetor de terraços (polígonos, cópia editável) por comportamento hídrico:
+   água retida x transbordada em cascata.
+
+Todas as camadas usam o mesmo vocabulário de cores de `terreno.py`,
+garantindo que o mapa e o relatório falem a mesma língua visual.
+"""
+
+import os
+
+import numpy as np
+
+from qgis.core import (
+    QgsCategorizedSymbolRenderer,
+    QgsColorRampShader,
+    QgsFeature,
+    QgsFeatureRequest,
+    QgsField,
+    QgsFillSymbol,
+    QgsGeometry,
+    QgsLineSymbol,
+    QgsProject,
+    QgsRasterLayer,
+    QgsRasterShader,
+    QgsRendererCategory,
+    QgsSingleBandPseudoColorRenderer,
+    QgsVectorFileWriter,
+    QgsVectorLayer,
+)
+from qgis.PyQt.QtCore import QVariant
+from qgis.PyQt.QtGui import QColor
+
+from .terreno import CLASSES_EMBRAPA, CORES_TERRACO, ROTULOS_TERRACO
+
+# ---------------------------------------------------------------------------
+# Paleta compartilhada com o relatório (azul → verde → amarelo → laranja)
+# ---------------------------------------------------------------------------
+CORES_ORDENS_DRENAGEM = [
+    "#2171b5",  # ordem 1 — nascentes (azul)
+    "#4292c6",  # ordem 2
+    "#6baed6",  # ordem 3
+    "#08519c",  # ordem 4
+    "#08306b",  # ordem 5+
+]
+COR_CURVAS_NIVEL = "#8b5e3c"  # marrom-terra, discreto sob o raster colorido
+
+DIRETORIO_RESULTADOS = "agricultura_precisao_terreno"
+
+
+def cor_ordem_drenagem(ordem):
+    """Cor da linha de drenagem para uma ordem Strahler (1 = azul)."""
+    idx = min(max(int(ordem), 1), len(CORES_ORDENS_DRENAGEM)) - 1
+    return CORES_ORDENS_DRENAGEM[idx]
+
+
+def espessura_ordem_drenagem(ordem):
+    """Espessura (mm) da linha de drenagem cresce com a ordem do canal."""
+    return 0.26 + 0.22 * float(min(max(int(ordem), 1), 5) - 1)
+
+
+def pasta_resultados():
+    """Pasta (no perfil do usuário) onde os GeoTIFF/GPKG são salvos."""
+    base = os.path.join(
+        os.path.expanduser("~"), ".qgis_agricultura_precisao", DIRETORIO_RESULTADOS
+    )
+    if not os.path.isdir(base):
+        os.makedirs(base, exist_ok=True)
+    return base
+
+
+def _registrar_camada(camada, nome):
+    """Adiciona a camada ao projeto com um nome amigável."""
+    camada.setName(nome)
+    QgsProject.instance().addMapLayer(camada, True)
+    return camada
+
+
+def _cor_qcolor(hex_cor):
+    return QColor(hex_cor)
+
+
+def _driver_gdal_tiff():
+    """Driver GDAL GTiff (import preguiçoso: nem todo build expõe `osgeo`)."""
+    from osgeo import gdal
+
+    return gdal.GetDriverByName("GTiff")
+
+
+def _gdal_tipo_float32():
+    from osgeo import gdal
+
+    return gdal.GDT_Float32
+
+
+# ---------------------------------------------------------------------------
+# 1) Raster de declividade colorido pelas classes Embrapa
+# ---------------------------------------------------------------------------
+def criar_camada_declividade(resultado_declive, nome_camada="Declividade (classes Embrapa)"):
+    """Cria e registra o raster de declividade com paleta Embrapa.
+
+    `resultado_declive` é o dict retornado por terreno.calcular_declividade.
+    """
+    meta = resultado_declive["meta"]
+    classes = resultado_declive["classes"]
+
+    # Índice de classe +1 (0 fica reservado para NoData)
+    band = np.where(classes >= 0, classes + 1, 0).astype(np.float32)
+
+    altura, largura = band.shape
+    xmin, ymin, xmax, ymax = meta["extent"]
+    geo_transform = [xmin, meta["pixel_x"], 0.0, ymax, 0.0, -meta["pixel_y"]]
+
+    raster_path = os.path.join(pasta_resultados(), "declividade_embrapa.tif")
+    driver = _driver_gdal_tiff()
+    ds = driver.Create(raster_path, largura, altura, 1, _gdal_tipo_float32())
+    ds.SetGeoTransform(geo_transform)
+    if meta.get("crs_authid"):
+        ds.SetProjection(meta["crs_authid"])
+    banda = ds.GetRasterBand(1)
+    banda.SetNoDataValue(0.0)
+    banda.WriteArray(band)
+    banda.FlushCache()
+    ds = None
+
+    camada = QgsRasterLayer(raster_path, nome_camada)
+    if not camada.isValid():
+        raise RuntimeError("Falha ao criar o raster de declividade no QGIS")
+
+    shader = QgsColorRampShader()
+    shader.setColorRampType(QgsColorRampShader.Discrete)
+    itens = []
+    for idx, (_lo, _hi, nome_classe, cor) in enumerate(CLASSES_EMBRAPA):
+        itens.append(QgsColorRampShader.ColorRampItem(float(idx + 1), _cor_qcolor(cor), nome_classe))
+    shader.setColorRampItemList(itens)
+    renderer = QgsSingleBandPseudoColorRenderer(camada.dataProvider(), 1, QgsRasterShader(shader))
+    camada.setRenderer(renderer)
+    camada.triggerRepaint()
+
+    return _registrar_camada(camada, nome_camada)
+
+
+# ---------------------------------------------------------------------------
+# Curvas de nível — derivadas do próprio MDE (algoritmo nativo do QGIS)
+# ---------------------------------------------------------------------------
+def adicionar_curvas_nivel(raster_mde, intervalo_m=5.0, nome_camada="Curvas de nível (MDE)"):
+    """Gera curvas de nível do MDE via o algoritmo nativo `native:contour`.
+
+    Retorna a camada registrada, ou None se o algoritmo não estiver
+    disponível no QGIS do usuário (falha silenciosa, não bloqueia a análise).
+    """
+    try:
+        import processing
+    except ImportError:
+        return None
+
+    caminho = os.path.join(pasta_resultados(), "curvas_nivel.gpkg")
+    if os.path.exists(caminho):
+        try:
+            os.remove(caminho)
+        except OSError:
+            caminho = os.path.join(pasta_resultados(), "curvas_nivel_2.gpkg")
+
+    try:
+        resultado = processing.run(
+            "native:contour",
+            {
+                "INPUT": raster_mde,
+                "BAND": 1,
+                "INTERVAL": float(intervalo_m),
+                "FIELD_NAME": "ELEV",
+                "OUTPUT": caminho,
+            },
+        )
+    except Exception:
+        return None
+
+    caminho_saida = resultado.get("OUTPUT", caminho)
+    camada = QgsVectorLayer("{}|layername=contour".format(caminho_saida), nome_camada, "ogr")
+    if not camada.isValid():
+        # fallback: sem sufixo de layername (algumas versões nomeiam diferente)
+        camada = QgsVectorLayer(caminho_saida, nome_camada, "ogr")
+        if not camada.isValid():
+            return None
+
+    simbolo = camada.renderer().symbol()
+    simbolo.setColor(_cor_qcolor(COR_CURVAS_NIVEL))
+    simbolo.setWidth(0.15)
+    camada.triggerRepaint()
+    return _registrar_camada(camada, nome_camada)
+
+
+# ---------------------------------------------------------------------------
+# 2) Drenagem por ordem Strahler
+# ---------------------------------------------------------------------------
+def criar_camada_drenagem(resultado_drenagem, nome_camada="Rede de drenagem (Strahler)"):
+    """Cria e registra o vetor de linhas de drenagem, estilizado por ordem.
+
+    `resultado_drenagem` é o dict retornado por terreno.calcular_drenagem.
+    """
+    meta = resultado_drenagem["meta"]
+    authid = meta.get("crs_authid") or "EPSG:4326"
+
+    camada = QgsVectorLayer(
+        "Line?crs={}".format(authid), nome_camada, "memory"
+    )
+    prov = camada.dataProvider()
+    prov.addAttributes([QgsField("ordem", QVariant.Int), QgsField("extensao_m", QVariant.Double)])
+    camada.updateFields()
+
+    feats = []
+    for trecho in resultado_drenagem["trechos"]:
+        f = QgsFeature(camada.fields())
+        f.setGeometry(QgsGeometry(trecho["geometria"]))
+        f.setAttributes([int(trecho["ordem"]), float(trecho["extensao_m"])])
+        feats.append(f)
+    prov.addFeatures(feats)
+    camada.updateExtents()
+
+    categorias = []
+    for o in sorted({int(t["ordem"]) for t in resultado_drenagem["trechos"]}):
+        simbolo = QgsLineSymbol.createSimple(
+            {
+                "line_color": cor_ordem_drenagem(o),
+                "line_width": "{:.2f}".format(espessura_ordem_drenagem(o)),
+                "line_width_unit": "MM",
+                "capstyle": "round",
+                "joinstyle": "round",
+            }
+        )
+        categorias.append(QgsRendererCategory(o, simbolo, "Ordem {}".format(o)))
+    camada.setRenderer(QgsCategorizedSymbolRenderer("ordem", categorias))
+    camada.triggerRepaint()
+    camada.renderer().setOrderBy(QgsFeatureRequest.OrderBy([QgsFeatureRequest.OrderByClause("ordem", True)]))
+
+    return _registrar_camada(camada, nome_camada)
+
+
+# ---------------------------------------------------------------------------
+# 3) Terraços por comportamento hídrico
+# ---------------------------------------------------------------------------
+def criar_camada_terracos(resultado_terraco, nome_camada="Terraços (comportamento hídrico)"):
+    """Cria e registra uma cópia em memória dos terraços, colorida por
+    comportamento (água retida x transbordada).
+
+    `resultado_terraco` é o dict retornado por
+    terreno.calcular_terraco_comportamento.
+    """
+    meta = resultado_terraco["meta"]
+    authid = meta.get("crs_authid") or "EPSG:4326"
+
+    camada = QgsVectorLayer(
+        "Polygon?crs={}".format(authid), nome_camada, "memory"
+    )
+    prov = camada.dataProvider()
+    prov.addAttributes(
+        [
+            QgsField("comportamento", QVariant.String),
+            QgsField("area_ha", QVariant.Double),
+            QgsField("elevacao_m", QVariant.Double),
+        ]
+    )
+    camada.updateFields()
+
+    feats = []
+    for i, feat_original in enumerate(resultado_terraco["feats"]):
+        cat, _agua_recebida = resultado_terraco["comportamento"].get(i, ("retida", 0.0))
+        geom = feat_original.geometry()
+        if geom is None or geom.isEmpty():
+            continue
+        elev = resultado_terraco["elevacoes"].get(i, float("nan"))
+        f = QgsFeature(camada.fields())
+        f.setGeometry(QgsGeometry(geom))
+        f.setAttributes(
+            [
+                ROTULOS_TERRACO.get(cat, cat),
+                float(resultado_terraco["areas_ha"].get(i, 0.0)),
+                float(elev) if np.isfinite(elev) else 0.0,
+            ]
+        )
+        feats.append(f)
+    prov.addFeatures(feats)
+    camada.updateExtents()
+
+    categorias = []
+    for cat, rotulo in ROTULOS_TERRACO.items():
+        simbolo = QgsFillSymbol.createSimple(
+            {
+                "color": CORES_TERRACO.get(cat, "#d9d9d9"),
+                "outline_color": "#4d4d4d",
+                "outline_width": "0.18",
+                "outline_width_unit": "MM",
+                "style": "solid",
+            }
+        )
+        categorias.append(QgsRendererCategory(cat, simbolo, rotulo))
+    camada.setRenderer(QgsCategorizedSymbolRenderer("comportamento", categorias))
+    camada.triggerRepaint()
+
+    return _registrar_camada(camada, nome_camada)
+
+
+def exportar_gpkg(camadas, nome_arquivo="resultados_terreno.gpkg"):
+    """Exporta as camadas vetoriais de resultado para um GeoPackage único."""
+    if not camadas:
+        return None
+    caminho = os.path.join(pasta_resultados(), nome_arquivo)
+    if os.path.exists(caminho):
+        try:
+            os.remove(caminho)
+        except OSError:
+            pass
+    opts = QgsVectorFileWriter.SaveVectorOptions()
+    opts.driverName = "GPKG"
+    opts.actionOnExistingFile = QgsVectorFileWriter.CreateOrOverwriteFile
+    for cam in camadas:
+        if not isinstance(cam, QgsVectorLayer) or not cam.isValid():
+            continue
+        QgsVectorFileWriter.writeAsVectorFormatV3(
+            cam, caminho, QgsProject.instance().transformContext(), opts
+        )
+        opts.actionOnExistingFile = QgsVectorFileWriter.CreateOrOverwriteLayer
+    return caminho

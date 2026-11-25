@@ -27,7 +27,7 @@ except ImportError:  # pragma: no cover
 # ---------------------------------------------------------------------------
 # Leitura do MDE
 # ---------------------------------------------------------------------------
-def _lerpar_mde(raster_layer, max_dim=1000):
+def _ler_mde(raster_layer, max_dim=1000):
     """Lê o MDE como array NumPy 2D float64 e devolve metadados geoespaciais."""
     provider = raster_layer.dataProvider()
     extent = raster_layer.extent()
@@ -130,10 +130,10 @@ def calcular_declividade(raster_layer, max_dim=1000):
     Retorna dict com array de classes (índice em CLASSES_EMBRAPA),
     estatísticas por classe (área em ha e %) e metadados.
     """
-    m = _lerpar_mde(raster_layer, max_dim)
+    m = _ler_mde(raster_layer, max_dim)
     z = m["array"]
     dzdx, dzdy = _gradientes(z, m["pixel_x"] * m["unidade_m"], m["pixel_y"] * m["unidade_m"])
-    slope_pct = np.tan(np.arctan(np.hypot(dzdx, dzdy))) * 100.0
+    slope_pct = np.hypot(dzdx, dzdy) * 100.0
     slope_pct[~np.isfinite(slope_pct)] = np.nan
 
     validos = np.isfinite(slope_pct)
@@ -208,7 +208,7 @@ def _flats_resolviveis(z):
     z_ajustado = z.copy().astype(np.float64)
     visitado = np.zeros((rows, cols), dtype=bool)
 
-    # bordas e células adjacentes a NoData entram primeiro (mais baixas)
+    # bordas e células adjacentes a NoData entram primeiro (são as "fozes")
     borda = np.zeros((rows, cols), dtype=bool)
     borda[0, :] = borda[-1, :] = True
     borda[:, 0] = borda[:, -1] = True
@@ -218,16 +218,16 @@ def _flats_resolviveis(z):
         borda |= deslocado
     borda &= np.isfinite(z)
 
-    celdas = [
+    pilha = [
         (z_ajustado[r, c], int(r), int(c))
         for r, c in zip(*np.where(borda))
     ]
-    heapq.heapify(celdas)
+    heapq.heapify(pilha)
     visitado[borda] = True
 
     epsilon = 1e-5
-    while celdas:
-        zc, r, c = heapq.heappop(celdas)
+    while pilha:
+        zc, r, c = heapq.heappop(pilha)
         for dr, dc in _D8_OFFSETS:
             rn, cn = r + dr, c + dc
             if 0 <= rn < rows and 0 <= cn < cols and not visitado[rn, cn]:
@@ -237,7 +237,7 @@ def _flats_resolviveis(z):
                     continue
                 novo = max(zn, zc + epsilon)
                 z_ajustado[rn, cn] = novo
-                heapq.heappush(celdas, (novo, rn, cn))
+                heapq.heappush(pilha, (novo, rn, cn))
                 visitado[rn, cn] = True
     return z_ajustado
 
@@ -397,7 +397,7 @@ def calcular_drenagem(raster_layer, limiar_ha=0.5, max_dim=1000):
 
     limiar_ha: área mínima de contribuição (hectares) para formar um canal.
     """
-    m = _lerpar_mde(raster_layer, max_dim)
+    m = _ler_mde(raster_layer, max_dim)
     z = m["array"]
     direcao = _direcoes_fluxo(z)
     acum, receptores = _acumulacao(direcao)
@@ -467,7 +467,7 @@ def calcular_terraco_comportamento(raster_layer, camada_terraco, max_dim=800):
     """
     from qgis.core import QgsFeatureRequest, QgsGeometry, QgsPointXY
 
-    m = _lerpar_mde(raster_layer, max_dim)
+    m = _ler_mde(raster_layer, max_dim)
     z = m["array"]
     xmin, ymin, xmax, ymax = m["extent"]
     px, py = m["pixel_x"], m["pixel_y"]
@@ -484,8 +484,7 @@ def calcular_terraco_comportamento(raster_layer, camada_terraco, max_dim=800):
     areas = {}
     for i, feat in enumerate(feats):
         geom = feat.geometry()
-        dentro = np.array([g.contains(geom) for g in geoms_grades])  # lento mas raro
-        # NOTE: QgsGeometry.contains testa se geom contém o argumento
+        dentro = np.array([geom.contains(g) for g in geoms_grades])  # lento, mas aceitável
         dentro = dentro.reshape(m["altura"], m["largura"])
         vals = z[dentro & np.isfinite(z)]
         if vals.size:

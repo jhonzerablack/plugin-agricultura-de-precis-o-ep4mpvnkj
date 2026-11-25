@@ -14,17 +14,28 @@ from qgis.PyQt import QtWidgets, QtCore, QtGui
 from qgis.core import QgsProject, QgsRasterLayer, QgsMessageLog, Qgis
 
 from .indices import calcular_estatisticas_rgb
+from .terreno_dialog import PainelTerreno
 
 class AgriculturaPrecisaoDialog(QtWidgets.QDialog):
     def __init__(self, iface, parent=None):
         super(AgriculturaPrecisaoDialog, self).__init__(parent)
         self.iface = iface
-        self.setWindowTitle("Agricultura de Precisão - Índices RGB (QGIS 3.x)")
-        self.resize(580, 620)
+        self.setWindowTitle("Agricultura de Precisão (QGIS 3.x)")
+        self.resize(640, 640)
         self.setup_ui()
 
     def setup_ui(self):
         layout = QtWidgets.QVBoxLayout(self)
+
+        # Abas: Índices de Vegetação (existente) + Análise de Terreno (nova)
+        self.abas = QtWidgets.QTabWidget()
+        self.abas.addTab(self._pagina_indices(), "Índices de Vegetação")
+        self.abas.addTab(PainelTerreno(self.iface, self), "Análise de Terreno")
+        layout.addWidget(self.abas)
+
+    def _pagina_indices(self):
+        pagina = QtWidgets.QWidget()
+        layout = QtWidgets.QVBoxLayout(pagina)
 
         # Cabeçalho
         header_box = QtWidgets.QGroupBox("Monitoramento de Vegetação com Drones RGB")
@@ -142,6 +153,7 @@ class AgriculturaPrecisaoDialog(QtWidgets.QDialog):
         layout.addWidget(btn_box)
 
         self.valores_calculados = None
+        return pagina
 
     def popular_camadas_raster(self):
         self.combo_camadas.clear()
@@ -233,7 +245,7 @@ class AgriculturaPrecisaoDialog(QtWidgets.QDialog):
             "exg": self.valores_calculados.get("exg", 0.0),
             "gli": self.valores_calculados.get("gli", 0.0),
             "tgi": self.valores_calculados.get("tgi", 0.0),
-            "versao_plugin": "1.0.0",
+            "versao_plugin": "1.1.0",
             "raster_nome": nome_raster,
             "detalhes": {
                 "pixels_analisados": self.valores_calculados.get("total_pixels_amostrados", 0),
@@ -249,7 +261,7 @@ class AgriculturaPrecisaoDialog(QtWidgets.QDialog):
                 data=req_data,
                 headers={
                     "Content-Type": "application/json",
-                    "User-Agent": "QGIS-Plugin-AgriculturaPrecisao/1.0"
+                    "User-Agent": "QGIS-Plugin-AgriculturaPrecisao/1.1"
                 },
                 method="POST"
             )
