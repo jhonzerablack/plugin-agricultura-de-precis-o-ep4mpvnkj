@@ -10,6 +10,8 @@ import Login from '@/pages/Login'
 import Talhas from '@/pages/Talhas'
 import NovaAnalise from '@/pages/NovaAnalise'
 import DetalheAnalise from '@/pages/DetalheAnalise'
+import Alertas from '@/pages/Alertas'
+import Configuracoes from '@/pages/Configuracoes'
 import DownloadPlugin from '@/pages/DownloadPlugin'
 import Documentacao from '@/pages/Documentacao'
 import NotFound from '@/pages/NotFound'
@@ -27,6 +29,8 @@ const App = () => (
             <Route path="/talhas" element={<Talhas />} />
             <Route path="/analises/nova" element={<NovaAnalise />} />
             <Route path="/analises/:id" element={<DetalheAnalise />} />
+            <Route path="/alertas" element={<Alertas />} />
+            <Route path="/configuracoes" element={<Configuracoes />} />
             <Route path="/download-plugin" element={<DownloadPlugin />} />
             <Route path="/documentacao" element={<Documentacao />} />
           </Route>

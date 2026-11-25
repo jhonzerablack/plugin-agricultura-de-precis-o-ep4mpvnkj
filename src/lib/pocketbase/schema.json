@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-25T19:44:05.596Z",
+  "generatedAt": "2026-11-25T20:20:11.713Z",
   "collections": [
     {
       "name": "users",
@@ -296,6 +296,213 @@
       "indexes": [
         "CREATE INDEX idx_plugin_resultados_user ON plugin_resultados (user)",
         "CREATE INDEX idx_plugin_resultados_talha ON plugin_resultados (talha)"
+      ]
+    },
+    {
+      "name": "limiares_config",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != '' && user = @request.auth.id",
+        "view": "@request.auth.id != '' && user = @request.auth.id",
+        "create": "@request.auth.id != '' && user = @request.auth.id",
+        "update": "@request.auth.id != '' && user = @request.auth.id",
+        "delete": "@request.auth.id != '' && user = @request.auth.id"
+      },
+      "fields": [
+        {
+          "name": "user",
+          "type": "relation",
+          "required": true,
+          "system": false,
+          "collectionRef": "users"
+        },
+        {
+          "name": "talha",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "talhas"
+        },
+        {
+          "name": "vari_critico",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "vari_atencao",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "exg_critico",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "exg_atencao",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "gli_critico",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "gli_atencao",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "tgi_critico",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "tgi_atencao",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": ["CREATE UNIQUE INDEX idx_limiares_user_talha ON limiares_config (user, talha)"]
+    },
+    {
+      "name": "alertas",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != '' && user = @request.auth.id",
+        "view": "@request.auth.id != '' && user = @request.auth.id",
+        "create": null,
+        "update": "@request.auth.id != '' && user = @request.auth.id && status = 'ativo'",
+        "delete": "@request.auth.id != '' && user = @request.auth.id"
+      },
+      "fields": [
+        {
+          "name": "user",
+          "type": "relation",
+          "required": true,
+          "system": false,
+          "collectionRef": "users"
+        },
+        {
+          "name": "talha",
+          "type": "relation",
+          "required": true,
+          "system": false,
+          "collectionRef": "talhas"
+        },
+        {
+          "name": "analise",
+          "type": "relation",
+          "required": true,
+          "system": false,
+          "collectionRef": "analises"
+        },
+        {
+          "name": "indice",
+          "type": "select",
+          "required": true,
+          "system": false,
+          "selectValues": ["vari", "exg", "gli", "tgi"]
+        },
+        {
+          "name": "valor_medido",
+          "type": "number",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "limiar",
+          "type": "number",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "severidade",
+          "type": "select",
+          "required": true,
+          "system": false,
+          "selectValues": ["critico", "atencao"]
+        },
+        {
+          "name": "mensagem",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "data_analise",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "status",
+          "type": "select",
+          "required": true,
+          "system": false,
+          "selectValues": ["ativo", "resolvido"]
+        },
+        {
+          "name": "resolvido_por",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "users"
+        },
+        {
+          "name": "resolvido_em",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "origem",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX idx_alertas_analise_indice ON alertas (analise, indice)",
+        "CREATE INDEX idx_alertas_user_status ON alertas (user, status)",
+        "CREATE INDEX idx_alertas_talha ON alertas (talha)"
       ]
     }
   ]

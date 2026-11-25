@@ -22,6 +22,8 @@ import {
   LogOut,
   User,
   ExternalLink,
+  BellRing,
+  Settings,
 } from 'lucide-react'
 
 export default function Layout() {
@@ -49,6 +51,8 @@ export default function Layout() {
     { to: '/', label: 'Painel', icon: LayoutDashboard },
     { to: '/talhas', label: 'Talhas', icon: MapPin },
     { to: '/analises/nova', label: 'Nova Análise', icon: UploadCloud },
+    { to: '/alertas', label: 'Alertas', icon: BellRing },
+    { to: '/configuracoes', label: 'Configurações', icon: Settings },
     { to: '/download-plugin', label: 'Download do Plugin', icon: Download },
     { to: '/documentacao', label: 'Documentação', icon: BookOpen },
   ]

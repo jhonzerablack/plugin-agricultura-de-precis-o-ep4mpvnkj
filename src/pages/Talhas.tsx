@@ -9,6 +9,7 @@ import {
   type TalhaRecord,
   type AnaliseRecord,
 } from '@/services/api'
+import { listAlertas, type AlertaRecord } from '@/services/alertas'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -41,7 +42,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
-import { Plus, Edit2, Trash2, MapPin, Loader2, Sprout, Search } from 'lucide-react'
+import { Plus, Edit2, Trash2, MapPin, Loader2, Sprout, Search, BellRing } from 'lucide-react'
 import { toast } from 'sonner'
 import { Link } from 'react-router-dom'
 
@@ -49,6 +50,7 @@ export default function Talhas() {
   const { isAuthenticated } = useAuth()
   const [talhas, setTalhas] = useState<TalhaRecord[]>([])
   const [analises, setAnalises] = useState<AnaliseRecord[]>([])
+  const [alertas, setAlertas] = useState<AlertaRecord[]>([])
   const [loading, setLoading] = useState(true)
   const [searchTerm, setSearchTerm] = useState('')
 
@@ -80,6 +82,9 @@ export default function Talhas() {
         const [t, a] = await Promise.all([listTalhas(), listAnalises()])
         setTalhas(t)
         setAnalises(a)
+        listAlertas({ status: 'ativo' })
+          .then(setAlertas)
+          .catch(() => setAlertas([]))
       } else {
         setTalhas([])
       }
@@ -245,6 +250,7 @@ export default function Talhas() {
                     <TableHead scope="col">Cultura</TableHead>
                     <TableHead scope="col">Área (ha)</TableHead>
                     <TableHead scope="col">Análises</TableHead>
+                    <TableHead scope="col">Alertas</TableHead>
                     <TableHead scope="col">Observações</TableHead>
                     <TableHead scope="col" className="text-right">
                       Ações
@@ -270,6 +276,38 @@ export default function Talhas() {
                           <Badge variant="outline" className="text-xs">
                             {contagemAnalises} {contagemAnalises === 1 ? 'registro' : 'registros'}
                           </Badge>
+                        </TableCell>
+                        <TableCell>
+                          {(() => {
+                            const ativos = alertas.filter((al) => al.talha === talha.id)
+                            if (ativos.length === 0)
+                              return <span className="text-xs text-muted-foreground">—</span>
+                            const criticos = ativos.filter(
+                              (al) => al.severidade === 'critico',
+                            ).length
+                            const temCritico = criticos > 0
+                            return (
+                              <Link
+                                to={`/alertas?talha=${talha.id}`}
+                                className="focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded"
+                                aria-label={`${ativos.length} ${ativos.length === 1 ? 'alerta ativo' : 'alertas ativos'} na talha ${talha.nome}`}
+                              >
+                                <Badge
+                                  className={
+                                    temCritico
+                                      ? 'gap-1 bg-destructive text-white hover:bg-destructive'
+                                      : 'gap-1 bg-amber-500 text-white hover:bg-amber-500'
+                                  }
+                                >
+                                  <BellRing className="size-3" aria-hidden="true" />
+                                  {ativos.length} {ativos.length === 1 ? 'alerta' : 'alertas'}
+                                  {temCritico
+                                    ? ` (${criticos} crític${criticos === 1 ? 'o' : 'os'})`
+                                    : ''}
+                                </Badge>
+                              </Link>
+                            )
+                          })()}
                         </TableCell>
                         <TableCell className="max-w-[240px] truncate text-xs text-muted-foreground">
                           {talha.observacoes || '—'}

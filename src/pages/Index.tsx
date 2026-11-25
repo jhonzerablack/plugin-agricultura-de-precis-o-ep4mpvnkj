@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react'
+import CardAlertasAtivos from '@/components/CardAlertasAtivos'
 import { Link } from 'react-router-dom'
 import { useAuth } from '@/context/AuthContext'
 import {
@@ -197,6 +198,9 @@ export default function Index() {
           </CardContent>
         </Card>
       </section>
+
+      {/* Alertas de Saúde da Lavoura */}
+      {!isAuthenticated ? null : <CardAlertasAtivos />}
 
       {/* Grid: Talhas Cadastradas e Últimos Resultados do Plugin */}
       <div className="grid grid-cols-1 gap-8 lg:grid-cols-2">
