@@ -8,7 +8,7 @@
 // O download busca os arquivos pela URL de mesma origem (/plugin_qgis/…),
 // monta o ZIP (Store) 100% client-side e devolve um Blob.
 
-export const VERSAO_PLUGIN = '1.1.1'
+export const VERSAO_PLUGIN = '1.1.2'
 
 export interface ArquivoPlugin {
   pathInZip: string
@@ -205,4 +205,9 @@ export async function generateClientSidePluginZip(): Promise<Blob> {
   }
 
   return montarZip(arquivos)
+}
+
+/** Formata um tamanho em bytes como texto em KB (ex.: "43,7 KB"). */
+export function formatarTamanhoKB(bytes: number): string {
+  return `${(bytes / 1024).toFixed(1).replace('.', ',')} KB`
 }

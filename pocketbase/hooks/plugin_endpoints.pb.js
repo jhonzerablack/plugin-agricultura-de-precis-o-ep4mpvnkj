@@ -102,10 +102,42 @@ routerAdd('POST', '/backend/v1/plugin-resultados', (c) => {
       dataVoo = dataVoo + ' 12:00:00.000Z'
     }
 
+    // ------------------------------------------------------------------
+    // Normalização de ExG e TGI (compatibilidade com versões antigas do
+    // plugin): os limiares de alerta (0,15 crítico / 0,30 atenção) esperam
+    // índices normalizados na faixa -1..1. Plugins antigos (<= 1.1.1) enviam
+    // ExG e TGI na escala bruta de níveis digitais (ex.: 48,6 ou 32,71 —
+    // sempre com |valor| > 5). Se ambos os índices vierem nessa escala,
+    // assume-se que estão brutos e normalizamos por min-max:
+    //   normalizado = (valor - min) / (max - min) * 2 - 1
+    // com min/max tipicos de DN 8 bits. VARI e GLI já são naturalmente -1..1.
     const variVal = Number(data.vari ?? 0)
-    const exgVal = Number(data.exg ?? 0)
     const gliVal = Number(data.gli ?? 0)
-    const tgiVal = Number(data.tgi ?? 0)
+    let exgVal = Number(data.exg ?? 0)
+    let tgiVal = Number(data.tgi ?? 0)
+
+    function normalizarBruto(v) {
+      if (!isFinite(v)) return 0
+      // Faixa típica de DN 8 bits para os índices brutos:
+      //   ExG bruto ~ [-255, 510]  TGI bruto ~ [-155, 100]
+      const min = -255
+      const max = 510
+      const norm = ((v - min) / (max - min)) * 2 - 1
+      return Math.max(-1, Math.min(1, norm))
+    }
+
+    const escalaBruta = Math.abs(exgVal) > 5 || Math.abs(tgiVal) > 5
+    if (escalaBruta) {
+      exgVal = normalizarBruto(exgVal)
+      tgiVal = normalizarBruto(tgiVal)
+    }
+    // Clamp de segurança para o caso de índices já normalizados fora da faixa
+    if (exgVal > -1.000001 && exgVal < 5 && (exgVal < -1 || exgVal > 1)) {
+      exgVal = Math.max(-1, Math.min(1, exgVal))
+    }
+    if (tgiVal > -1.000001 && tgiVal < 5 && (tgiVal < -1 || tgiVal > 1)) {
+      tgiVal = Math.max(-1, Math.min(1, tgiVal))
+    }
 
     // Salvar em plugin_resultados
     const pluginResCol = $app.findCollectionByNameOrId('plugin_resultados')

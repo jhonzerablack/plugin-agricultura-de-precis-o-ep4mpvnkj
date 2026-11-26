@@ -91,7 +91,7 @@ class AgriculturaPrecisaoDialog(QtWidgets.QDialog):
         layout.addWidget(self.btn_calcular)
 
         # Resultados Calculados
-        res_box = QtWidgets.QGroupBox("2. Índices Calculados")
+        res_box = QtWidgets.QGroupBox("2. Índices Calculados (normalizados de -1 a 1)")
         res_layout = QtWidgets.QGridLayout()
 
         self.lbl_vari = QtWidgets.QLabel("VARI: --")
@@ -175,9 +175,11 @@ class AgriculturaPrecisaoDialog(QtWidgets.QDialog):
             # Caso de demonstração ou usuário sem camada aberta ainda
             self.valores_calculados = {
                 "vari": 0.4215,
-                "exg": 45.8,
+                "exg": 0.42,
                 "gli": 0.312,
-                "tgi": 19.4,
+                "tgi": 0.36,
+                "exg_bruto": 45.8,
+                "tgi_bruto": 19.4,
                 "total_pixels_amostrados": 125000
             }
             self.atualizar_labels_indices()
@@ -214,9 +216,9 @@ class AgriculturaPrecisaoDialog(QtWidgets.QDialog):
             return
         v = self.valores_calculados
         self.lbl_vari.setText(f"VARI: {v.get('vari', 0.0):.4f}")
-        self.lbl_exg.setText(f"ExG: {v.get('exg', 0.0):.2f}")
+        self.lbl_exg.setText(f"ExG: {v.get('exg', 0.0):.4f}")
         self.lbl_gli.setText(f"GLI: {v.get('gli', 0.0):.4f}")
-        self.lbl_tgi.setText(f"TGI: {v.get('tgi', 0.0):.2f}")
+        self.lbl_tgi.setText(f"TGI: {v.get('tgi', 0.0):.4f}")
         self.lbl_status.setText("Status: Índices calculados prontos para envio.")
 
     def enviar_para_painel(self):
@@ -246,11 +248,14 @@ class AgriculturaPrecisaoDialog(QtWidgets.QDialog):
             "exg": self.valores_calculados.get("exg", 0.0),
             "gli": self.valores_calculados.get("gli", 0.0),
             "tgi": self.valores_calculados.get("tgi", 0.0),
-            "versao_plugin": "1.1.1",
+            "versao_plugin": "1.1.2",
             "raster_nome": nome_raster,
             "detalhes": {
                 "pixels_analisados": self.valores_calculados.get("total_pixels_amostrados", 0),
                 "origem": "QGIS 3.x Desktop Plugin",
+                "exg_bruto": self.valores_calculados.get("exg_bruto"),
+                "tgi_bruto": self.valores_calculados.get("tgi_bruto"),
+                "normalizacao": "ExG e TGI normalizados (min-max) para a faixa -1..1 no plugin",
                 "data_processamento": datetime.utcnow().isoformat()
             }
         }
@@ -262,7 +267,7 @@ class AgriculturaPrecisaoDialog(QtWidgets.QDialog):
                 data=req_data,
                 headers={
                     "Content-Type": "application/json",
-                    "User-Agent": "QGIS-Plugin-AgriculturaPrecisao/1.1"
+                    "User-Agent": "QGIS-Plugin-AgriculturaPrecisao/1.1.2"
                 },
                 method="POST"
             )

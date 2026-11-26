@@ -1,4 +1,4 @@
-# Plugin Agricultura de Precisão para QGIS 3.x / 4.x (v1.1.0)
+# Plugin Agricultura de Precisão para QGIS 3.x / 4.x (v1.1.2)
 
 Este plugin tem **dois módulos**:
 
@@ -20,6 +20,12 @@ Este plugin tem **dois módulos**:
 4. **TGI (Triangular Greenness Index)**:
    - Fórmula: `G - 0.39*R - 0.61*B`
    - Excelente correlação com teor de clorofila foliar em culturas agrícolas sem necessidade de infravermelho.
+
+> **Normalização (v1.1.2)**: todos os índices são reportados na faixa **-1 a +1**.
+> VARI e GLI já são naturalmente normalizados; **ExG e TGI são normalizados por
+> min-max sobre a imagem** (min→-1, max→+1), pois seus valores brutos ficam na
+> escala de níveis digitais do raster (ex.: TGI ~32). É essa escala normalizada
+> que o Painel Web usa nos limiares de alerta (0,15 crítico / 0,30 atenção).
 
 ## Módulo 2 — Análise de Terreno (novo na v1.1.0):
 1. **Mapa de Declividade (classes Embrapa)**:

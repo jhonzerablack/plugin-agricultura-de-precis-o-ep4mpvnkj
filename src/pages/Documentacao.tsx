@@ -33,9 +33,9 @@ export default function Documentacao() {
   // Testador interativo de envio HTTP direto da documentação para demonstrar e validar a integração
   const [testTalhaNome, setTestTalhaNome] = useState('Talhão 01 - Soja Norte')
   const [testVari, setTestVari] = useState('0.485')
-  const [testExg, setTestExg] = useState('52.3')
+  const [testExg, setTestExg] = useState('0.62')
   const [testGli, setTestGli] = useState('0.370')
-  const [testTgi, setTestTgi] = useState('23.5')
+  const [testTgi, setTestTgi] = useState('0.55')
   const [simulating, setSimulating] = useState(false)
   const [simResult, setSimResult] = useState<string>('')
 
@@ -61,10 +61,10 @@ export default function Documentacao() {
       talha_nome: testTalhaNome,
       data_voo: new Date().toISOString(),
       vari: parseFloat(testVari) || 0.45,
-      exg: parseFloat(testExg) || 50.0,
+      exg: parseFloat(testExg) || 0.6,
       gli: parseFloat(testGli) || 0.35,
-      tgi: parseFloat(testTgi) || 22.0,
-      versao_plugin: '1.0.0',
+      tgi: parseFloat(testTgi) || 0.5,
+      versao_plugin: '1.1.2',
       raster_nome: 'simulacao_qgis_rgb.tif',
       detalhes: {
         origem: 'Simulador HTTP da Documentação',
@@ -282,15 +282,105 @@ export default function Documentacao() {
 
                 <div className="rounded-lg border p-4 space-y-2">
                   <h3 className="font-semibold text-sm flex items-center gap-2">
-                    <Send className="size-4 text-sky-600" aria-hidden="true" />
-                    4. Sincronize com o Painel Web
+                    <Check className="size-4 text-emerald-600" aria-hidden="true" />
+                    4. Interprete os valores (escala de -1 a 1)
                   </h3>
                   <p className="text-xs text-muted-foreground leading-relaxed">
-                    Na seção 3 da janela do plugin, digite o seu e-mail cadastrado neste painel, o
-                    nome da talha correspondente e a data em que o voo foi executado. Clique em{' '}
-                    <strong>"Sincronizar com o Painel Web"</strong>.
+                    Os quatro índices são exibidos na faixa <strong>-1 a +1</strong> — quanto mais
+                    alto, mais vigorosa a vegetação; valores próximos de zero indicam solo exposto
+                    ou palhada, e negativos indicam água, sombra ou vegetação morta. Desde a{' '}
+                    <strong>v1.1.2</strong>, ExG e TGI são{' '}
+                    <strong>normalizados min-max sobre a imagem</strong> (antes saíam na escala
+                    bruta de níveis digitais, ex.: TGI ~32), e é essa escala que os limiares de
+                    alerta do painel usam (0,15 = crítico; 0,30 = atenção).
                   </p>
                 </div>
+
+                <div className="rounded-lg border p-4 space-y-2">
+                  <h3 className="font-semibold text-sm flex items-center gap-2">
+                    <Send className="size-4 text-sky-600" aria-hidden="true" />
+                    5. Sincronize com o Painel Web
+                  </h3>
+                  <p className="text-xs text-muted-foreground leading-relaxed">
+                    Na seção <strong>"3. Enviar Resultados para o Painel Web"</strong> da janela do
+                    plugin, preencha:
+                  </p>
+                  <ul className="list-disc list-inside text-xs text-muted-foreground leading-relaxed space-y-1">
+                    <li>
+                      <strong>URL do Painel:</strong> o endereço deste painel (já vem preenchido);
+                    </li>
+                    <li>
+                      <strong>E-mail de Acesso:</strong> o mesmo e-mail usado para logar no painel;
+                    </li>
+                    <li>
+                      <strong>Identificação da Talha:</strong> o nome da talha{' '}
+                      <strong>EXATAMENTE como está cadastrada no painel</strong> (ex.:{' '}
+                      <code>Talhão 01 - Soja Norte</code> — com acentos, maiúsculas e hífens
+                      idênticos; o nome errado é o motivo mais comum de a sincronização não
+                      encontrar a talha);
+                    </li>
+                    <li>
+                      <strong>Data do Voo:</strong> a data em que o drone sobrevoou a talha.
+                    </li>
+                  </ul>
+                  <p className="text-xs text-muted-foreground leading-relaxed">
+                    Clique em <strong>"Sincronizar com o Painel Web"</strong>. Ao abrir o painel, a
+                    análise aparece no histórico da talha e, se algum índice ficar abaixo dos
+                    limiares (0,15 crítico / 0,30 atenção), um alerta é criado automaticamente.
+                  </p>
+                </div>
+
+                <div className="rounded-lg border p-4 space-y-2">
+                  <h3 className="font-semibold text-sm flex items-center gap-2">
+                    <Cpu className="size-4 text-primary" aria-hidden="true" />
+                    6. Acompanhe alertas e evolução no painel
+                  </h3>
+                  <p className="text-xs text-muted-foreground leading-relaxed">
+                    No painel, a aba <strong>Alertas</strong> lista os pontos de atenção por índice
+                    e talha, e o histórico da talha mostra a evolução dos índices entre voos —
+                    repita o voo periódica­mente para acompanhar a recuperação da vegetação.
+                  </p>
+                </div>
+              </div>
+
+              {/* Fluxo completo de campo */}
+              <div className="rounded-lg bg-primary/5 p-4 border border-primary/20 space-y-3">
+                <p className="font-semibold text-foreground text-sm">
+                  Fluxo completo de campo (do voo ao relatório)
+                </p>
+                <ol className="list-decimal list-inside text-xs text-muted-foreground leading-relaxed space-y-1.5">
+                  <li>
+                    <strong>Voo do drone</strong> sobre a talha, capturando fotos RGB com
+                    superposição (75–80% frontal e lateral).
+                  </li>
+                  <li>
+                    <strong>Fotogrametria</strong> (WebODM, Agisoft Metashape, Pix4D ou DJI Terra):
+                    gere o <strong>ortomosaico RGB</strong> (GeoTIFF) e o{' '}
+                    <strong>MDE (DSM/DTM)</strong> do mesmo dia.
+                  </li>
+                  <li>
+                    <strong>Abrir no QGIS:</strong> carregue o ortomosaico e o MDE no projeto
+                    (arraste os arquivos GeoTIFF para a área de trabalho).
+                  </li>
+                  <li>
+                    <strong>Calcular índices:</strong> aba <strong>"Índices de Vegetação"</strong> →
+                    selecionar o ortomosaico → mapear bandas 1-2-3 →{' '}
+                    <strong>"Calcular Índices RGB (VARI, ExG, GLI, TGI)"</strong>.
+                  </li>
+                  <li>
+                    <strong>Analisar o terreno:</strong> aba <strong>"Análise de Terreno"</strong> →
+                    selecionar o MDE → <strong>"Gerar Mapas e Relatório de Terreno"</strong> →{' '}
+                    <strong>"Exportar Relatórios Agora"</strong> (PNG/JPG).
+                  </li>
+                  <li>
+                    <strong>Sincronizar:</strong> preencher URL, e-mail, talha (exatamente como
+                    cadastrada) e data do voo → <strong>"Sincronizar com o Painel Web"</strong>.
+                  </li>
+                  <li>
+                    <strong>Acompanhar no painel:</strong> conferir alertas e a evolução dos índices
+                    a cada novo voo.
+                  </li>
+                </ol>
               </div>
             </CardContent>
           </Card>
@@ -305,9 +395,9 @@ export default function Documentacao() {
                 <h2>Como Usar a Análise de Terreno (MDE → declividade, drenagem e terraços)</h2>
               </CardTitle>
               <CardDescription>
-                Novo recurso do plugin v1.1.0: gera mapas de declividade (classes Embrapa), rede de
-                drenagem (D8/Strahler) e comportamento de terraços, com relatório de mapa em A4
-                paisagem exportável em PNG ou JPG.
+                Gera mapas de declividade (classes Embrapa), rede de drenagem (D8/Strahler) e
+                comportamento de terraços, com relatório de mapa em A4 paisagem exportável em PNG ou
+                JPG.
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-6 text-sm">
@@ -332,43 +422,63 @@ export default function Documentacao() {
                     Passo 1 — Selecione o MDE na aba "Análise de Terreno"
                   </h3>
                   <p className="text-xs text-muted-foreground leading-relaxed">
-                    Instalada a versão 1.1.0 do plugin, abra-o no QGIS: a janela agora tem a aba{' '}
-                    <strong>"Análise de Terreno"</strong>. No campo{' '}
+                    Instalado o plugin (versão 1.1.2 ou superior), abra-o no QGIS: a janela tem a
+                    aba <strong>"Análise de Terreno"</strong>. No campo{' '}
                     <strong>Raster de elevação (MDE)</strong>, selecione o GeoTIFF do MDE do talhão
-                    carregado no projeto.
+                    carregado no projeto — use o botão <strong>"Atualizar Lista de Camadas"</strong>{' '}
+                    se ele não aparecer na lista.
                   </p>
                 </div>
 
                 <div className="rounded-lg border p-4 space-y-2">
                   <h3 className="font-semibold text-sm flex items-center gap-2">
                     <Cpu className="size-4 text-primary" aria-hidden="true" />
-                    Passo 2 — Gere as camadas de declividade, drenagem e terraços
+                    Passo 2 — Ajuste os parâmetros e gere os mapas
                   </h3>
                   <p className="text-xs text-muted-foreground leading-relaxed">
-                    Clique em <strong>"Gerar Análise de Terreno"</strong>. O plugin calcula, em
-                    segundos: a <strong>declividade</strong> classificada nas cinco classes Embrapa
-                    (plano, suave ondulado, ondulado, forte ondulado e montanhoso, com percentual de
-                    área de cada classe); a <strong>rede de drenagem</strong> pelo método D8 com
-                    hierarquia de Strahler (córregos por ordem, com cor e espessura crescentes,
-                    incluindo nascentes); e o <strong>comportamento dos terraços</strong>, indicando
-                    onde a água fica retida e onde transborda. As três camadas entram estilizadas no
-                    projeto do QGIS.
+                    Ajuste os dois parâmetros de cálculo:
+                  </p>
+                  <ul className="list-disc list-inside text-xs text-muted-foreground leading-relaxed space-y-1">
+                    <li>
+                      <strong>Área mínima de drenagem (ha):</strong> tamanho da área de contribuição
+                      necessária para formar um canal — o padrão é <strong>0,50 ha</strong>; aumente
+                      em regiões muito secas para reduzir canais espúrios.
+                    </li>
+                    <li>
+                      <strong>Equidistância das curvas de nível (m):</strong> intervalo vertical
+                      entre as curvas — o padrão é <strong>5 m</strong>; use{' '}
+                      <strong>1 m em terreno plano</strong>, para que as curvas apareçam.
+                    </li>
+                  </ul>
+                  <p className="text-xs text-muted-foreground leading-relaxed">
+                    Clique em <strong>"Gerar Mapas e Relatório de Terreno"</strong>. O plugin
+                    calcula, em segundos: a <strong>declividade</strong> classificada nas cinco
+                    classes Embrapa (plano, suave ondulado, ondulado, forte ondulado e montanhoso,
+                    com percentual de área de cada classe); a <strong>rede de drenagem</strong> pelo
+                    método D8 com hierarquia de Strahler (córregos por ordem, com cor e espessura
+                    crescentes, incluindo nascentes); e o{' '}
+                    <strong>comportamento dos terraços</strong>, indicando onde a água fica retida e
+                    onde transborda. As três camadas entram estilizadas no projeto do QGIS.
                   </p>
                 </div>
 
                 <div className="rounded-lg border p-4 space-y-2">
                   <h3 className="font-semibold text-sm flex items-center gap-2">
                     <FileText className="size-4 text-primary" aria-hidden="true" />
-                    Passo 3 — Exporte o relatório em PNG ou JPG
+                    Passo 3 — Exporte os relatórios em PNG ou JPG
                   </h3>
                   <p className="text-xs text-muted-foreground leading-relaxed">
-                    Com as camadas geradas, clique em <strong>"Exportar Relatório de Mapa"</strong>.
-                    O plugin monta automaticamente um <strong>relatório A4 paisagem</strong> por
-                    tema (declividade, drenagem e terraços), com cabeçalho (título e nome do
-                    talhão), legenda com os percentuais, rosa dos ventos, barra de escala, carimbo
-                    de dados e rodapé. Escolha o formato <strong>PNG</strong> ou{' '}
-                    <strong>JPG</strong> e a pasta de destino — os arquivos ficam prontos para
-                    impressão ou envio.
+                    Com as camadas geradas, clique em <strong>
+                      "Exportar Relatórios Agora"
+                    </strong> e
+                    escolha a pasta de destino. O plugin monta automaticamente um{' '}
+                    <strong>relatório A4 paisagem</strong> por tema (declividade, drenagem e
+                    terraços), com cabeçalho (título e nome do talhão), legenda com os percentuais,
+                    rosa dos ventos, barra de escala, carimbo de dados e rodapé. Os arquivos PNG/JPG
+                    são gravados em{' '}
+                    <code>.qgis_agricultura_precisao\agricultura_precisao_terreno</code> (na pasta
+                    do seu usuário) quando você aceita o destino sugerido — prontos para impressão
+                    ou envio.
                   </p>
                 </div>
               </div>
@@ -525,10 +635,10 @@ export default function Documentacao() {
   "talha_nome": "Talhão 01 - Soja Norte",
   "data_voo": "2025-02-27",
   "vari": 0.46,
-  "exg": 51.2,
+  "exg": 0.62,
   "gli": 0.35,
-  "tgi": 22.8,
-  "versao_plugin": "1.0.0",
+  "tgi": 0.55,
+  "versao_plugin": "1.1.2",
   "raster_nome": "ortomosaico_rgb_dji.tif"
 }`}
                   </pre>
@@ -545,10 +655,10 @@ export default function Documentacao() {
                             talha_nome: 'Talhão 01 - Soja Norte',
                             data_voo: '2025-02-27',
                             vari: 0.46,
-                            exg: 51.2,
+                            exg: 0.62,
                             gli: 0.35,
-                            tgi: 22.8,
-                            versao_plugin: '1.0.0',
+                            tgi: 0.55,
+                            versao_plugin: '1.1.2',
                             raster_nome: 'ortomosaico_rgb_dji.tif',
                           },
                           null,

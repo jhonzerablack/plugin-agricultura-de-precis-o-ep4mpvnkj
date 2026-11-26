@@ -1,8 +1,8 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
-import { generateClientSidePluginZip } from '@/lib/plugin-bundle'
+import { VERSAO_PLUGIN, generateClientSidePluginZip, formatarTamanhoKB } from '@/lib/plugin-bundle'
 import {
   Download,
   FolderArchive,
@@ -12,6 +12,7 @@ import {
   Cpu,
   ArrowRight,
   Mountain,
+  Loader2,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { Link } from 'react-router-dom'
@@ -22,6 +23,27 @@ export default function DownloadPlugin() {
   }, [])
 
   const [downloading, setDownloading] = useState(false)
+  // Tamanho real do pacote (Blob.size), medido ao montar o ZIP no navegador
+  const [tamanhoPacote, setTamanhoPacote] = useState<number | null>(null)
+  const [medindoTamanho, setMedindoTamanho] = useState(true)
+
+  useEffect(() => {
+    let ativo = true
+    // Mede o tamanho real do ZIP montando-o em memória (sem baixar)
+    generateClientSidePluginZip()
+      .then((blob) => {
+        if (ativo) setTamanhoPacote(blob.size)
+      })
+      .catch(() => {
+        // Mantém null: a UI mostra "a medir..." em vez de uma estimativa fixa
+      })
+      .finally(() => {
+        if (ativo) setMedindoTamanho(false)
+      })
+    return () => {
+      ativo = false
+    }
+  }, [])
 
   const handleDownloadZip = async () => {
     setDownloading(true)
@@ -29,6 +51,7 @@ export default function DownloadPlugin() {
       // O zip é montado no navegador a partir dos arquivos-fonte reais do plugin
       // (public/plugin_qgis/agricultura_precisao/), garantindo conteúdo completo.
       const blob = await generateClientSidePluginZip()
+      setTamanhoPacote(blob.size)
 
       const url = URL.createObjectURL(blob)
       const a = document.createElement('a')
@@ -39,7 +62,7 @@ export default function DownloadPlugin() {
       document.body.removeChild(a)
       URL.revokeObjectURL(url)
 
-      toast.success('Download do pacote do plugin v1.1.1 iniciado com sucesso!')
+      toast.success(`Download do pacote do plugin v${VERSAO_PLUGIN} iniciado com sucesso!`)
     } catch (err) {
       console.error('Falha ao gerar o pacote do plugin:', err)
       toast.error('Erro ao montar o pacote do plugin. Verifique sua conexão e tente novamente.')
@@ -51,7 +74,7 @@ export default function DownloadPlugin() {
   const arquivosNoPacote = [
     {
       nome: 'metadata.txt',
-      desc: 'Metadados oficiais do plugin (v1.1.1) e compatibilidade com QGIS 3.10 a 4.x',
+      desc: `Metadados oficiais do plugin (v${VERSAO_PLUGIN}) e compatibilidade com QGIS 3.10 a 4.x`,
     },
     {
       nome: '__init__.py',
@@ -89,7 +112,7 @@ export default function DownloadPlugin() {
       <div>
         <div className="flex items-center gap-2 mb-2">
           <Badge variant="outline" className="border-primary text-primary text-xs">
-            Versão Estável 1.1.1
+            Versão Estável {VERSAO_PLUGIN}
           </Badge>
           <Badge variant="secondary" className="text-xs">
             Compatível com QGIS 3.10 a 4.x
@@ -100,9 +123,10 @@ export default function DownloadPlugin() {
         </h1>
         <p className="text-sm text-muted-foreground mt-1 max-w-3xl">
           Baixe o pacote oficial instalável manualmente no QGIS. O plugin processa ortomosaicos RGB
-          de drones (índices VARI, ExG, GLI e TGI) e agora também gera a Análise de Terreno a partir
-          do MDE: declividade nas classes Embrapa, rede de drenagem D8/Strahler, comportamento de
-          terraços e relatório de mapa com cabeçalho, legenda, norte e escala.
+          de drones (índices VARI, ExG, GLI e TGI — normalizados de -1 a 1) e agora também gera a
+          Análise de Terreno a partir do MDE: declividade nas classes Embrapa, rede de drenagem
+          D8/Strahler, comportamento de terraços e relatório de mapa com cabeçalho, legenda, norte e
+          escala.
         </p>
       </div>
 
@@ -131,7 +155,7 @@ export default function DownloadPlugin() {
               </span>
               <span className="flex items-center gap-1.5">
                 <CheckCircle2 className="size-4 text-primary" aria-hidden="true" />
-                Índices VARI, ExG, GLI e TGI
+                Índices VARI, ExG, GLI e TGI normalizados
               </span>
               <span className="flex items-center gap-1.5">
                 <CheckCircle2 className="size-4 text-primary" aria-hidden="true" />
@@ -158,8 +182,12 @@ export default function DownloadPlugin() {
               <Download className="mr-2 size-5" aria-hidden="true" />
               {downloading ? 'Baixando Arquivo...' : 'Baixar Plugin (.zip)'}
             </Button>
-            <span className="text-[11px] text-center text-muted-foreground">
-              Tamanho do pacote: ~25 KB
+            <span className="text-[11px] text-center text-muted-foreground" aria-live="polite">
+              {tamanhoPacote !== null
+                ? `Tamanho do pacote: ${formatarTamanhoKB(tamanhoPacote)}`
+                : medindoTamanho
+                  ? 'Medindo tamanho do pacote...'
+                  : 'Tamanho indisponível no momento'}
             </span>
           </div>
         </CardContent>
@@ -170,7 +198,7 @@ export default function DownloadPlugin() {
         <CardHeader>
           <CardTitle className="text-lg flex items-center gap-2">
             <Mountain className="size-5 text-emerald-600" aria-hidden="true" />
-            Novo na versão 1.1.0 — Análise de Terreno
+            Análise de Terreno (MDE)
           </CardTitle>
           <CardDescription>
             A partir de um MDE (modelo digital de elevação) do talhão, o plugin gera três mapas em
