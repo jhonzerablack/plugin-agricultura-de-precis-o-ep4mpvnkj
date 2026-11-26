@@ -166,7 +166,7 @@ export default function DownloadPlugin() {
               </span>
               <span className="flex items-center gap-1.5">
                 <CheckCircle2 className="size-4 text-primary" aria-hidden="true" />
-                Compatível com QGIS 4.2 (v1.1.5)
+                Compatível com QGIS 4.2 (v1.1.6)
               </span>
               <span className="flex items-center gap-1.5">
                 <CheckCircle2 className="size-4 text-primary" aria-hidden="true" />
@@ -208,18 +208,30 @@ export default function DownloadPlugin() {
         </CardContent>
       </Card>
 
-      {/* Novidades da v1.1.5 — relatórios corrigidos no QGIS 4.2 (Qt6) */}
+      {/* Novidades da v1.1.6 — regeneração de terreno sem "Permission denied" no Windows */}
       <Card className="border-amber-500/30 bg-amber-500/5">
         <CardHeader>
           <CardTitle className="text-lg flex items-center gap-2">
             <ShieldCheck className="size-5 text-amber-600" aria-hidden="true" />
-            Novo na v{VERSAO_PLUGIN}: relatórios corrigidos no QGIS 4.2 (Qt6)
+            Novo na v{VERSAO_PLUGIN}: regenerar mapas de terreno sem "Permission denied"
           </CardTitle>
           <CardDescription>
-            Correções de compatibilidade reportadas por usuários no QGIS 4.2:
+            Correções de robustez e de compatibilidade reportadas por usuários no QGIS 4.2
+            (Windows):
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-2 text-sm text-muted-foreground">
+          <p>
+            • <strong className="text-foreground">Corrigido na v1.1.6:</strong> gerar os mapas de
+            terreno uma <strong className="text-foreground">segunda vez</strong> não falha mais com
+            "Deleting ... declividade_embrapa.tif failed: Permission denied" no Windows — a camada
+            antiga carregada no projeto travava o TIFF da geração anterior. Agora cada execução
+            grava em uma <strong className="text-foreground">subpasta própria com data/hora</strong>{' '}
+            (ex.: <code>execucao_20261126_111430</code>): nada é apagado para gerar de novo, as
+            gerações não se misturam, o resumo e o rodapé da aba apontam para a pasta da geração
+            atual, e a limpeza de arquivos antigos nunca falha a análise (no máximo, aparece um
+            aviso no resumo).
+          </p>
           <p>
             • <strong className="text-foreground">Corrigido na exportação (v1.1.5):</strong> clicar
             em "Exportar Relatórios Agora" não falha mais no QGIS 4.2 com "'QgsLayoutItemShape'

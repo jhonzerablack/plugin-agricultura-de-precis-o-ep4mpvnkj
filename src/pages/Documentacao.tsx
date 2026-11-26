@@ -64,7 +64,7 @@ export default function Documentacao() {
       exg: parseFloat(testExg) || 0.6,
       gli: parseFloat(testGli) || 0.35,
       tgi: parseFloat(testTgi) || 0.5,
-      versao_plugin: '1.1.5',
+      versao_plugin: '1.1.6',
       raster_nome: 'simulacao_qgis_rgb.tif',
       detalhes: {
         origem: 'Simulador HTTP da Documentação',
@@ -422,7 +422,7 @@ export default function Documentacao() {
                     Passo 1 — Selecione o MDE na aba "Análise de Terreno"
                   </h3>
                   <p className="text-xs text-muted-foreground leading-relaxed">
-                    Instalado o plugin (versão 1.1.5 ou superior), abra-o no QGIS: a janela tem a
+                    Instalado o plugin (versão 1.1.6 ou superior), abra-o no QGIS: a janela tem a
                     aba <strong>"Análise de Terreno"</strong>. No campo{' '}
                     <strong>Raster de elevação (MDE)</strong>, selecione o GeoTIFF do MDE do talhão
                     carregado no projeto — use o botão <strong>"Atualizar Lista de Camadas"</strong>{' '}
@@ -638,7 +638,7 @@ export default function Documentacao() {
   "exg": 0.62,
   "gli": 0.35,
   "tgi": 0.55,
-  "versao_plugin": "1.1.5",
+  "versao_plugin": "1.1.6",
   "raster_nome": "ortomosaico_rgb_dji.tif"
 }`}
                   </pre>
@@ -658,7 +658,7 @@ export default function Documentacao() {
                             exg: 0.62,
                             gli: 0.35,
                             tgi: 0.55,
-                            versao_plugin: '1.1.5',
+                            versao_plugin: '1.1.6',
                             raster_nome: 'ortomosaico_rgb_dji.tif',
                           },
                           null,

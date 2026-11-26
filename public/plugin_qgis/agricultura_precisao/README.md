@@ -1,4 +1,4 @@
-# Plugin Agricultura de Precisão para QGIS 3.x / 4.x (v1.1.5)
+# Plugin Agricultura de Precisão para QGIS 3.x / 4.x (v1.1.6)
 
 Este plugin tem **dois módulos**:
 
@@ -44,6 +44,19 @@ Este plugin tem **dois módulos**:
 > e mensagens de erro amigáveis que explicam o bloqueio típico de
 > **firewall/proxy corporativo** (ex.: rede Emater) em vez do erro SSL cru. A
 > verificação do certificado SSL nunca é desativada.
+
+> **Novo na v1.1.6**: **regenerar os mapas de terreno não falha mais com
+> "Deleting ... failed: Permission denied" no Windows**. Antes, a camada
+> "Declividade (classes Embrapa)" da geração anterior, ainda carregada no
+> projeto, travava o TIFF antigo (`declividade_embrapa.tif`) e a segunda
+> execução quebrava ao tentar apagar/regravar o mesmo caminho. Agora **cada
+> execução grava em uma subpasta própria com data/hora** (ex.:
+> `execucao_20261126_111430/declividade_embrapa.tif`) — nada é apagado para
+> gerar de novo, as gerações não se misturam e o relatório exportado referencia
+> o raster certo. O resumo e o rodapé da aba apontam para a pasta da geração
+> atual; as subpastas mais antigas são limpas (até 10 mantidas) sem nunca
+> remover uma pasta em uso, e **qualquer falha de limpeza é apenas um aviso** —
+> a análise nunca mais falha por Permission denied.
 
 > **Novo na v1.1.5**: correção da exportação de relatórios no **QGIS 4.2 (Qt6)** —
 > clicar em **"Exportar Relatórios Agora"** não falha mais com "'QgsLayoutItemShape'

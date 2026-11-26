@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """
 Geração das camadas de resultado (já estilizadas) da Análise de Terreno
-para o Plugin de Agricultura de Precisão (QGIS 3.x).
+para o Plugin de Agricultura de Precisão (QGIS 3.x / 4.x).
 
 Três produtos entram no projeto do usuário:
 1. Raster de declividade (%), colorido pelas classes de relevo Embrapa.
@@ -12,9 +12,19 @@ Três produtos entram no projeto do usuário:
 
 Todas as camadas usam o mesmo vocabulário de cores de `terreno.py`,
 garantindo que o mapa e o relatório falem a mesma língua visual.
+
+Desde a v1.1.6, cada execução grava seus arquivos em uma SUBPASTA própria
+com data/hora no nome (ex.: execucao_20261126_111430). Isso evita o erro
+"Deleting ... failed: Permission denied" no Windows: a camada da geração
+anterior continua carregada no projeto travando o TIFF antigo, e a nova
+execução nunca precisa apagar/regravar o mesmo caminho. Qualquer tentativa
+de limpeza de arquivos antigos ignora falhas silenciosamente.
 """
 
 import os
+import re
+import shutil
+from datetime import datetime
 
 import numpy as np
 
@@ -62,6 +72,12 @@ COR_CURVAS_NIVEL = "#8b5e3c"  # marrom-terra, discreto sob o raster colorido
 
 DIRETORIO_RESULTADOS = "agricultura_precisao_terreno"
 
+# Máximo de subpastas de execução mantidas na pasta de resultados: as mais
+# antigas são removidas (best-effort, sem nunca falhar a análise).
+MAX_PASTAS_EXECUCAO = 10
+
+_PADRAO_PASTA_EXECUCAO = re.compile(r"^execucao_\d{8}_\d{6}$")
+
 
 def cor_ordem_drenagem(ordem):
     """Cor da linha de drenagem para uma ordem Strahler (1 = azul)."""
@@ -75,13 +91,107 @@ def espessura_ordem_drenagem(ordem):
 
 
 def pasta_resultados():
-    """Pasta (no perfil do usuário) onde os GeoTIFF/GPKG são salvos."""
+    """Pasta raiz (no perfil do usuário) das execuções de Análise de Terreno."""
     base = os.path.join(
         os.path.expanduser("~"), ".qgis_agricultura_precisao", DIRETORIO_RESULTADOS
     )
     if not os.path.isdir(base):
         os.makedirs(base, exist_ok=True)
     return base
+
+
+def _rotulo_execucao(marcador=None):
+    """Rótulo de subpasta da execução: execucao_AAAAMMDD_HHMMSS."""
+    return "execucao_{}".format((marcador or datetime.now()).strftime("%Y%m%d_%H%M%S"))
+
+
+def nova_pasta_execucao(marcador=None):
+    """Cria (e devolve) a subpasta exclusiva da execução atual.
+
+    `marcador` permite reproduzir o mesmo rótulo em testes. Em caso de colisão
+    (duas análises no mesmo segundo), um sufixo numérico é acrescentado.
+    """
+    base = pasta_resultados()
+    rotulo = _rotulo_execucao(marcador)
+    pasta = os.path.join(base, rotulo)
+    if os.path.isdir(pasta):
+        n = 2
+        while os.path.isdir(os.path.join(base, "{}_{}".format(rotulo, n))):
+            n += 1
+        pasta = os.path.join(base, "{}_{}".format(rotulo, n))
+    os.makedirs(pasta, exist_ok=True)
+    _limpar_execucoes_antigas()
+    return pasta
+
+
+def _arquivos_em_uso():
+    """Caminhos de arquivos usados pelas camadas de resultado do projeto atual."""
+    em_uso = set()
+    for camada in QgsProject.instance().mapLayers().values():
+        fonte = ""
+        try:
+            fonte = camada.source() or ""
+        except Exception:
+            continue
+        parte = fonte.split("|")[0]
+        if DIRETORIO_RESULTADOS in parte:
+            em_uso.add(os.path.abspath(parte))
+    return em_uso
+
+
+def _limpar_execucoes_antigas():
+    """Remove as subpastas de execução mais antigas (best-effort).
+
+    Nunca apaga a pasta de uma execução cujos arquivos ainda estão carregados
+    como camadas no projeto (o Windows travaria o arquivo). Falhas de remoção
+    (arquivo travado pelo QGIS/antivírus) são silenciosas: a análise nunca
+    falha por limpeza.
+    """
+    try:
+        base = pasta_resultados()
+        em_uso = _arquivos_em_uso()
+
+        pastas = []
+        for nome in os.listdir(base):
+            caminho = os.path.join(base, nome)
+            if not os.path.isdir(caminho) or not _PADRAO_PASTA_EXECUCAO.match(nome):
+                continue
+            em_uso_esta = any(caminho in u for u in em_uso)
+            pastas.append((nome, caminho, em_uso_esta))
+
+        pastas.sort(reverse=True)  # nomes AAAAMMDD_HHMMSS ordenam cronologicamente
+        removiveis = [p for p in pastas if not p[2]][MAX_PASTAS_EXECUCAO:]
+        for _nome, caminho, _uso in removiveis:
+            try:
+                shutil.rmtree(caminho, ignore_errors=True)
+            except Exception:
+                pass
+    except Exception:
+        pass  # limpeza é opcional — nunca bloqueia a análise
+
+
+def remover_camadas_resultado():
+    """Tenta remover as camadas de resultado da análise anterior do projeto.
+
+    Retorna a lista dos nomes efetivamente removidos. No Windows, se alguma
+    camada não puder ser removida (travamento de arquivo), a falha é ignorada:
+    a nova execução grava em arquivos novos e nunca depende desta remoção.
+    """
+    removidas = []
+    projeto = QgsProject.instance()
+    for camada in list(projeto.mapLayers().values()):
+        try:
+            fonte = (camada.source() or "").split("|")[0]
+        except Exception:
+            continue
+        if DIRETORIO_RESULTADOS not in fonte:
+            continue
+        try:
+            projeto.removeMapLayer(camada.id())
+            removidas.append(camada.name())
+        except Exception:
+            continue  # camada travada: ignorar silenciosamente
+    return removidas
 
 
 def _registrar_camada(camada, nome):
@@ -124,10 +234,11 @@ def _gdal_tipo_float32():
 # ---------------------------------------------------------------------------
 # 1) Raster de declividade colorido pelas classes Embrapa
 # ---------------------------------------------------------------------------
-def criar_camada_declividade(resultado_declive, nome_camada="Declividade (classes Embrapa)"):
+def criar_camada_declividade(resultado_declive, pasta_execucao, nome_camada="Declividade (classes Embrapa)"):
     """Cria e registra o raster de declividade com paleta Embrapa.
 
     `resultado_declive` é o dict retornado por terreno.calcular_declividade.
+    `pasta_execucao` é a subpasta exclusiva desta geração (nova_pasta_execucao).
     """
     meta = resultado_declive["meta"]
     classes = resultado_declive["classes"]
@@ -139,7 +250,7 @@ def criar_camada_declividade(resultado_declive, nome_camada="Declividade (classe
     xmin, ymin, xmax, ymax = meta["extent"]
     geo_transform = [xmin, meta["pixel_x"], 0.0, ymax, 0.0, -meta["pixel_y"]]
 
-    raster_path = os.path.join(pasta_resultados(), "declividade_embrapa.tif")
+    raster_path = os.path.join(pasta_execucao, "declividade_embrapa.tif")
     driver = _driver_gdal_tiff()
     ds = driver.Create(raster_path, largura, altura, 1, _gdal_tipo_float32())
     ds.SetGeoTransform(geo_transform)
@@ -175,7 +286,7 @@ def criar_camada_declividade(resultado_declive, nome_camada="Declividade (classe
 # ---------------------------------------------------------------------------
 # Curvas de nível — derivadas do próprio MDE (algoritmo nativo do QGIS)
 # ---------------------------------------------------------------------------
-def adicionar_curvas_nivel(raster_mde, intervalo_m=5.0, nome_camada="Curvas de nível (MDE)"):
+def adicionar_curvas_nivel(raster_mde, pasta_execucao, intervalo_m=5.0, nome_camada="Curvas de nível (MDE)"):
     """Gera curvas de nível do MDE via o algoritmo nativo `native:contour`.
 
     Retorna a camada registrada, ou None se o algoritmo não estiver
@@ -186,13 +297,7 @@ def adicionar_curvas_nivel(raster_mde, intervalo_m=5.0, nome_camada="Curvas de n
     except ImportError:
         return None
 
-    caminho = os.path.join(pasta_resultados(), "curvas_nivel.gpkg")
-    if os.path.exists(caminho):
-        try:
-            os.remove(caminho)
-        except OSError:
-            caminho = os.path.join(pasta_resultados(), "curvas_nivel_2.gpkg")
-
+    caminho = os.path.join(pasta_execucao, "curvas_nivel.gpkg")
     try:
         resultado = processing.run(
             "native:contour",
@@ -332,11 +437,11 @@ def criar_camada_terracos(resultado_terraco, nome_camada="Terraços (comportamen
     return _registrar_camada(camada, nome_camada)
 
 
-def exportar_gpkg(camadas, nome_arquivo="resultados_terreno.gpkg"):
+def exportar_gpkg(camadas, pasta_execucao, nome_arquivo="resultados_terreno.gpkg"):
     """Exporta as camadas vetoriais de resultado para um GeoPackage único."""
     if not camadas:
         return None
-    caminho = os.path.join(pasta_resultados(), nome_arquivo)
+    caminho = os.path.join(pasta_execucao, nome_arquivo)
     if os.path.exists(caminho):
         try:
             os.remove(caminho)

@@ -39,11 +39,13 @@ from .camadas_resultado import (
     criar_camada_drenagem,
     criar_camada_terracos,
     exportar_gpkg,
+    nova_pasta_execucao,
     pasta_resultados,
+    remover_camadas_resultado,
 )
 from .relatorio_mapa import gerar_relatorios_terreno
 
-VERSAO_PLUGIN = "1.1.5"
+VERSAO_PLUGIN = "1.1.6"
 
 
 class PainelTerreno(QtWidgets.QWidget):
@@ -159,6 +161,21 @@ class PainelTerreno(QtWidgets.QWidget):
         self.popular_camadas()
 
     # ------------------------------------------------------------------
+    # Limpeza tolerante da execução anterior
+    # ------------------------------------------------------------------
+    def _remover_camadas_anteriores(self):
+        """Tenta remover as camadas de resultado da análise anterior.
+
+        No Windows, a camada antiga carregada no projeto mantém o TIFF
+        travado — se a remoção falhar, seguimos com arquivos novos (a
+        pasta da execução tem data/hora no nome) e apenas avisamos.
+        """
+        try:
+            return remover_camadas_resultado()
+        except Exception:
+            return []
+
+    # ------------------------------------------------------------------
     # Camadas disponíveis
     # ------------------------------------------------------------------
     def _camadas_do_projeto(self):
@@ -223,12 +240,33 @@ class PainelTerreno(QtWidgets.QWidget):
 
         self.btn_executar.setEnabled(False)
         self.progresso.setValue(0)
-        self.lbl_status.setText("Status: calculando declividade (classes Embrapa)...")
+        self.lbl_status.setText("Status: preparando a pasta desta execução...")
         QtWidgets.QApplication.processEvents()
+
+        # Avisos de limpeza (arquivos antigos travados etc.) — nunca falham a análise
+        avisos = []
 
         try:
             self.resultados = {}
             self.camadas = {}
+
+            # Pasta exclusiva desta execução: cada geração grava em arquivos
+            # próprios e nunca precisa apagar o TIFF da geração anterior
+            # (que pode estar travado pela camada antiga no Windows).
+            pasta_execucao = nova_pasta_execucao()
+            self.pasta_execucao = pasta_execucao
+            try:
+                removidas = remover_camadas_resultado()
+                if removidas:
+                    avisos.append(
+                        "{} camada(s) da análise anterior foram removidas do projeto "
+                        "(as novas entram no lugar).".format(len(removidas))
+                    )
+            except Exception:
+                avisos.append(
+                    "Não foi possível remover as camadas da análise anterior "
+                    "(arquivo travado no Windows) — a análise segue com arquivos novos."
+                )
 
             self.resultados["declividade"] = calcular_declividade(mde)
             self.progresso.setValue(1)
@@ -249,10 +287,12 @@ class PainelTerreno(QtWidgets.QWidget):
             self.lbl_status.setText("Status: criando camadas de resultado estilizadas...")
             QtWidgets.QApplication.processEvents()
             self.camadas["declividade"] = criar_camada_declividade(
-                self.resultados["declividade"]
+                self.resultados["declividade"], pasta_execucao
             )
             self.camadas["curvas"] = adicionar_curvas_nivel(
-                mde, intervalo_m=self.spin_curvas.value()
+                mde,
+                pasta_execucao,
+                intervalo_m=self.spin_curvas.value(),
             )
             self.camadas["drenagem"] = criar_camada_drenagem(self.resultados["drenagem"])
             if "terracos" in self.resultados:
@@ -260,13 +300,14 @@ class PainelTerreno(QtWidgets.QWidget):
 
             try:
                 exportar_gpkg(
-                    [c for c in self.camadas.values() if isinstance(c, QgsVectorLayer)]
+                    [c for c in self.camadas.values() if isinstance(c, QgsVectorLayer)],
+                    pasta_execucao,
                 )
             except Exception:
                 pass  # export vetorial é opcional; não bloqueia o relatório
 
             self.progresso.setValue(4)
-            self._mostrar_resumos()
+            self._mostrar_resumos(avisos)
             self.lbl_status.setText("Status: análise concluída — camadas e relatórios prontos.")
             self.iface.messageBar().pushMessage(
                 "Agricultura de Precisão",
@@ -298,7 +339,9 @@ class PainelTerreno(QtWidgets.QWidget):
 
         formato = self.combo_formato.currentData() or "png"
         pasta = QtWidgets.QFileDialog.getExistingDirectory(
-            self, "Escolha a pasta de destino dos relatórios", pasta_resultados()
+            self,
+            "Escolha a pasta de destino dos relatórios",
+            getattr(self, "pasta_execucao", None) or pasta_resultados(),
         )
         if not pasta:
             return
@@ -359,8 +402,22 @@ class PainelTerreno(QtWidgets.QWidget):
         return "Talhão do MDE {}".format(self.combo_mde.currentText() or "selecionado")
 
     # ------------------------------------------------------------------
-    def _mostrar_resumos(self):
+    def _mostrar_resumos(self, avisos=None):
         linhas = []
+
+        pasta = getattr(self, "pasta_execucao", None)
+        if pasta:
+            linhas.append("GERAÇÃO ATUAL: {}".format(pasta))
+            linhas.append(
+                "  (cada análise grava em uma pasta própria — as gerações não se misturam)"
+            )
+            linhas.append("")
+
+        for aviso in avisos or []:
+            linhas.append("AVISO: {}".format(aviso))
+        if avisos:
+            linhas.append("")
+
         decl = self.resultados.get("declividade")
         if decl:
             linhas.append("DECLIVIDADE (classes Embrapa) — {:.2f} ha analisados".format(decl["area_total_ha"]))
@@ -405,3 +462,7 @@ class PainelTerreno(QtWidgets.QWidget):
         fonte = QFont()
         fonte.setPointSize(9)
         self.txt_resumo.setFont(fonte)
+
+        # Rodapé da aba aponta para a geração atual (não para a pasta raiz)
+        if pasta:
+            self.lbl_pasta.setText("Pasta desta geração: {}".format(pasta))
