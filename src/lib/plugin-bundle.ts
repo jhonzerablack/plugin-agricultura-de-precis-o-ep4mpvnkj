@@ -8,7 +8,7 @@
 // O download busca os arquivos pela URL de mesma origem (/plugin_qgis/…),
 // monta o ZIP (Store) 100% client-side e devolve um Blob.
 
-export const VERSAO_PLUGIN = '1.1.6'
+export const VERSAO_PLUGIN = '1.1.7'
 
 export interface ArquivoPlugin {
   pathInZip: string

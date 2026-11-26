@@ -166,7 +166,7 @@ export default function DownloadPlugin() {
               </span>
               <span className="flex items-center gap-1.5">
                 <CheckCircle2 className="size-4 text-primary" aria-hidden="true" />
-                Compatível com QGIS 4.2 (v1.1.6)
+                Compatível com QGIS 4.2 (v{VERSAO_PLUGIN})
               </span>
               <span className="flex items-center gap-1.5">
                 <CheckCircle2 className="size-4 text-primary" aria-hidden="true" />
@@ -208,12 +208,12 @@ export default function DownloadPlugin() {
         </CardContent>
       </Card>
 
-      {/* Novidades da v1.1.6 — regeneração de terreno sem "Permission denied" no Windows */}
+      {/* Novidades da v1.1.7 — drenagem Strahler com extensão real */}
       <Card className="border-amber-500/30 bg-amber-500/5">
         <CardHeader>
           <CardTitle className="text-lg flex items-center gap-2">
             <ShieldCheck className="size-5 text-amber-600" aria-hidden="true" />
-            Novo na v{VERSAO_PLUGIN}: regenerar mapas de terreno sem "Permission denied"
+            Novo na v{VERSAO_PLUGIN}: drenagem com extensão correta e dicas de ajuste
           </CardTitle>
           <CardDescription>
             Correções de robustez e de compatibilidade reportadas por usuários no QGIS 4.2
@@ -221,6 +221,16 @@ export default function DownloadPlugin() {
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-2 text-sm text-muted-foreground">
+          <p>
+            • <strong className="text-foreground">Corrigido na v1.1.7:</strong> a rede de drenagem
+            (D8 + Strahler) aparecia com{' '}
+            <strong className="text-foreground">"0,00 km em 1 trecho(s)"</strong> mesmo em terreno
+            com relevo — o cálculo da ordem dos canais lia a ordem dos trechos a montante antes de
+            tê-la calculado, rebaixava os canais à ordem 0 e os removia da rede. Agora as ordens são
+            calculadas da nascente para a foz e o resumo traz a extensão real em km. Quando a rede
+            sai muito curta ou vazia, o resumo sugere explicitamente reduzir a área mínima de
+            contribuição (ex.: teste 0,10 ha, 0,05 ha…).
+          </p>
           <p>
             • <strong className="text-foreground">Corrigido na v1.1.6:</strong> gerar os mapas de
             terreno uma <strong className="text-foreground">segunda vez</strong> não falha mais com

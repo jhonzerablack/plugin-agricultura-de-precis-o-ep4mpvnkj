@@ -1,4 +1,4 @@
-# Plugin Agricultura de Precisão para QGIS 3.x / 4.x (v1.1.6)
+# Plugin Agricultura de Precisão para QGIS 3.x / 4.x (v1.1.7)
 
 Este plugin tem **dois módulos**:
 
@@ -44,6 +44,19 @@ Este plugin tem **dois módulos**:
 > e mensagens de erro amigáveis que explicam o bloqueio típico de
 > **firewall/proxy corporativo** (ex.: rede Emater) em vez do erro SSL cru. A
 > verificação do certificado SSL nunca é desativada.
+
+> **Novo na v1.1.7**: **a rede de drenagem (D8 + Strahler) reporta a extensão
+> real dos canais em km**. Antes, o resumo mostrava "**0,00 km em 1 trecho(s)**"
+> mesmo em terreno com relevo: o cálculo da ordem Strahler lia a ordem das
+> células a montante antes de tê-la calculado (valor ainda 0), rebaixava canais
+> inteiros à ordem 0 e os eliminava da rede, sobrando apenas fragmentos de 1
+> célula sem extensão. Agora as ordens são processadas da nascente para a foz
+> (ordenação por acumulação de fluxo) e cada célula lê a ordem final do
+> afluente — a rede sai completa, com trechos classificados e somados por
+> ordem. Além disso, quando nenhum canal atinge a área mínima de contribuição
+> (ou a rede sai com extensão praticamente nula), o resumo **sugere
+> explicitamente reduzir a área mínima** (ex.: teste 0,10 ha, 0,05 ha…) e
+> confirma que o MDE está em CRS métrico (UTM/SIRGAS 2000).
 
 > **Novo na v1.1.6**: **regenerar os mapas de terreno não falha mais com
 > "Deleting ... failed: Permission denied" no Windows**. Antes, a camada

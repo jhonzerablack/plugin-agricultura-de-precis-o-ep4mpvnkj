@@ -305,38 +305,44 @@ def _acumulacao(direcao):
 
 
 def _strahler(receptores, acum, limiar_celulas):
-    """Ordem Strahler em cada célula com fluxo acima do limiar."""
+    """Ordem Strahler em cada célula com fluxo acima do limiar.
+
+    Passada única correta (bug da v1.1.6 corrigido na v1.1.7): antes o
+    laço lia a ordem das células a montante ANTES de tê-la escrito — toda
+    célula lia 0, canais com um único afluente recebiam ordem 0 e sumiam
+    da rede, deixando o resumo com "0,00 km" apesar de haver trechos.
+
+    Agora: (1) coleta os contribuintes de canal de cada receptor e
+    (2) processa as células da nascente (menor acumulação) para a foz —
+    todo contribuinte tem acumulação estritamente menor que o receptor,
+    então sua ordem já está calculada quando o receptor é processado.
+    """
     rows, cols = receptores.shape[:2]
     ordem = np.zeros((rows, cols), dtype=np.int16)
     canal_mask = (acum >= limiar_celulas) & (receptores[:, :, 0] >= 0)
 
-    # processa das nascentes (menor acumulação) para a foz (maior)
     cells = [
         (int(r), int(c))
         for r, c in zip(*np.where(canal_mask))
     ]
+    # 1. contribuintes de canal de cada receptor
+    contribuintes = {}
+    for r, c in cells:
+        rn, cn = int(receptores[r, c][0]), int(receptores[r, c][1])
+        contribuintes.setdefault((rn, cn), []).append((r, c))
+
+    # 2. nascente -> foz: regra de Strahler
+    #    sem afluente de canal = ordem 1; com 2+ afluentes de ordem máxima
+    #    igual a ordem sobe; com um só afluente máximo, mantém a ordem dele.
     cells.sort(key=lambda rc: acum[rc[0], rc[1]])
-
-    # nº de afluentes de ordem igual máxima já computados por receptor
-    contagem_max = {}
-    maximo_entrada = {}
     for r, c in cells:
-        rn, cn = receptores[r, c]
-        k = (rn, cn)
-        o = int(ordem[r, c])
-        if k not in maximo_entrada or o > maximo_entrada[k]:
-            maximo_entrada[k] = o
-            contagem_max[k] = 1
-        elif o == maximo_entrada[k]:
-            contagem_max[k] += 1
-
-    for r, c in cells:
-        k = (r, c)
-        if k not in maximo_entrada:
+        afluentes = contribuintes.get((r, c))
+        if not afluentes:
             ordem[r, c] = 1
         else:
-            mx = maximo_entrada[k]
-            ordem[r, c] = mx + 1 if contagem_max[k] > 1 else mx
+            ordens = [int(ordem[a[0], a[1]]) for a in afluentes]
+            mx = max(ordens)
+            ordem[r, c] = mx + 1 if ordens.count(mx) > 1 else mx
     return ordem
 
 
@@ -424,11 +430,23 @@ def calcular_drenagem(raster_layer, limiar_ha=0.5, max_dim=1000):
             total_km, ordem_max, pct_principal
         )
     elif por_ordem:
-        resumo = "{:.1f} km de canais mapeados na rede de drenagem do talhão".format(total_km)
+        resumo = (
+            "{:.1f} km de canais mapeados na rede de drenagem do talhão".format(total_km)
+        )
+        if total_km <= 0.005:
+            # havia trecho(s) mas extensão (quase) nula: o usuário deve
+            # reduzir o limiar para traçar canais mais longos
+            sugestao = max(0.05, limiar_ha / 5.0)
+            resumo += (
+                " — rede muito curta: reduza a área mínima de contribuição "
+                "(teste {:.2f} ha ou menos)".format(sugestao)
+            )
     else:
+        sugestao = max(0.05, limiar_ha / 5.0)
         resumo = (
             "Nenhum canal identificado — reduza a área mínima de contribuição "
-            "(ex.: teste 0,10 ha) e verifique se o MDE cobre uma área com relevo"
+            "(teste {:.2f} ha ou menos) e verifique se o MDE cobre uma área "
+            "com relevo e CRS métrico (UTM/SIRGAS 2000)".format(sugestao)
         )
 
     return {
