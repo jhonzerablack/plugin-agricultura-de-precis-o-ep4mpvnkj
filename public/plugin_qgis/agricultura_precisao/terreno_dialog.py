@@ -45,7 +45,7 @@ from .camadas_resultado import (
 )
 from .relatorio_mapa import gerar_relatorios_terreno
 
-VERSAO_PLUGIN = "1.1.7"
+VERSAO_PLUGIN = "1.1.8"
 
 
 class PainelTerreno(QtWidgets.QWidget):

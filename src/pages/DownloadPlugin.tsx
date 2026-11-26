@@ -208,12 +208,12 @@ export default function DownloadPlugin() {
         </CardContent>
       </Card>
 
-      {/* Novidades da v1.1.7 — drenagem Strahler com extensão real */}
+      {/* Novidades da v1.1.8 — camada de drenagem válida e desenhada */}
       <Card className="border-amber-500/30 bg-amber-500/5">
         <CardHeader>
           <CardTitle className="text-lg flex items-center gap-2">
             <ShieldCheck className="size-5 text-amber-600" aria-hidden="true" />
-            Novo na v{VERSAO_PLUGIN}: drenagem com extensão correta e dicas de ajuste
+            Novo na v{VERSAO_PLUGIN}: canais de drenagem agora aparecem desenhados
           </CardTitle>
           <CardDescription>
             Correções de robustez e de compatibilidade reportadas por usuários no QGIS 4.2
@@ -221,6 +221,19 @@ export default function DownloadPlugin() {
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-2 text-sm text-muted-foreground">
+          <p>
+            • <strong className="text-foreground">Corrigido na v1.1.8:</strong> a camada "Rede de
+            drenagem (Strahler)" nascia <strong className="text-foreground">inválida</strong>{' '}
+            (triângulo de alerta no painel de Camadas) e os canais não apareciam — nem no mapa do
+            QGIS nem no relatório exportado (que mostrava só o MDE em cinza). A URI da camada
+            vetorial em memória usava o tipo curto <code>Line</code>, que o QGIS 4.x não reconhece
+            ao ler a fonte (só aceita nomes WKB exatos, como <code>LineString</code>). Agora a
+            camada é criada com <code>LineString</code> e validada antes de entrar no projeto: as
+            linhas azuis dos canais aparecem sobre o relevo, no canvas e no relatório, com a
+            estilização por ordem Strahler (0.26/0.48/0.70 mm) — no QGIS 3.x e no 4.x. A limpeza de
+            execuções antigas também passou a proteger explicitamente a pasta da geração em
+            andamento.
+          </p>
           <p>
             • <strong className="text-foreground">Corrigido na v1.1.7:</strong> a rede de drenagem
             (D8 + Strahler) aparecia com{' '}

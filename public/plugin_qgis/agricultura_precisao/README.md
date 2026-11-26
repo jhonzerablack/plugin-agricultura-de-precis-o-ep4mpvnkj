@@ -1,4 +1,4 @@
-# Plugin Agricultura de Precisão para QGIS 3.x / 4.x (v1.1.7)
+# Plugin Agricultura de Precisão para QGIS 3.x / 4.x (v1.1.8)
 
 Este plugin tem **dois módulos**:
 
@@ -44,6 +44,16 @@ Este plugin tem **dois módulos**:
 > e mensagens de erro amigáveis que explicam o bloqueio típico de
 > **firewall/proxy corporativo** (ex.: rede Emater) em vez do erro SSL cru. A
 > verificação do certificado SSL nunca é desativada.
+
+> **Novo na v1.1.8**: **os canais da rede de drenagem agora aparecem desenhados
+> (linhas azuis sobre o relevo) no canvas do QGIS e no relatório PNG/JPG**. Na
+> v1.1.7 a camada "Rede de drenagem (Strahler)" nascia com o triângulo de
+> alerta (fonte inválida) e nada era desenhado: a URI da camada vetorial em
+> memória usava o tipo curto `Line`, que o QGIS 4.x não reconhece ao ler a
+> fonte — só aceita nomes WKB exatos, como `LineString`. A camada agora é
+> criada com `LineString` e validada antes de entrar no projeto (idem para a
+> camada de terraços, com `Polygon`), e a limpeza de execuções antigas protege
+> explicitamente a pasta da geração em andamento.
 
 > **Novo na v1.1.7**: **a rede de drenagem (D8 + Strahler) reporta a extensão
 > real dos canais em km**. Antes, o resumo mostrava "**0,00 km em 1 trecho(s)**"

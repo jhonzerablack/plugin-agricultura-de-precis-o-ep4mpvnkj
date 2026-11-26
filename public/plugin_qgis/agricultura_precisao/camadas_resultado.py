@@ -120,7 +120,7 @@ def nova_pasta_execucao(marcador=None):
             n += 1
         pasta = os.path.join(base, "{}_{}".format(rotulo, n))
     os.makedirs(pasta, exist_ok=True)
-    _limpar_execucoes_antigas()
+    _limpar_execucoes_antigas(pasta_atual=pasta)
     return pasta
 
 
@@ -139,17 +139,18 @@ def _arquivos_em_uso():
     return em_uso
 
 
-def _limpar_execucoes_antigas():
+def _limpar_execucoes_antigas(pasta_atual=None):
     """Remove as subpastas de execução mais antigas (best-effort).
 
     Nunca apaga a pasta de uma execução cujos arquivos ainda estão carregados
-    como camadas no projeto (o Windows travaria o arquivo). Falhas de remoção
-    (arquivo travado pelo QGIS/antivírus) são silenciosas: a análise nunca
-    falha por limpeza.
+    como camadas no projeto (o Windows travaria o arquivo) nem a pasta da
+    execução em andamento (`pasta_atual`). Falhas de remoção (arquivo travado
+    pelo QGIS/antivírus) são silenciosas: a análise nunca falha por limpeza.
     """
     try:
         base = pasta_resultados()
         em_uso = _arquivos_em_uso()
+        atual = os.path.abspath(pasta_atual) if pasta_atual else None
 
         pastas = []
         for nome in os.listdir(base):
@@ -157,6 +158,8 @@ def _limpar_execucoes_antigas():
             if not os.path.isdir(caminho) or not _PADRAO_PASTA_EXECUCAO.match(nome):
                 continue
             em_uso_esta = any(caminho in u for u in em_uso)
+            if atual is not None and os.path.abspath(caminho) == atual:
+                em_uso_esta = True
             pastas.append((nome, caminho, em_uso_esta))
 
         pastas.sort(reverse=True)  # nomes AAAAMMDD_HHMMSS ordenam cronologicamente
@@ -324,7 +327,7 @@ def adicionar_curvas_nivel(raster_mde, pasta_execucao, intervalo_m=5.0, nome_cam
     simbolo.setColor(_cor_qcolor(COR_CURVAS_NIVEL))
     simbolo.setWidth(0.15)
     camada.triggerRepaint()
-    return _registrar_camada(camada, nome_camada)
+    return _registrar_camada(camada, nome_camada)  # noqa: RET504
 
 
 # ---------------------------------------------------------------------------
@@ -336,11 +339,34 @@ def criar_camada_drenagem(resultado_drenagem, nome_camada="Rede de drenagem (Str
     `resultado_drenagem` é o dict retornado por terreno.calcular_drenagem.
     """
     meta = resultado_drenagem["meta"]
-    authid = meta.get("crs_authid") or "EPSG:4326"
+    authid = meta.get("crs_authid") or ""
 
+    # IMPORTANTE: o provedor "memory" resolve o tipo de geometria da URI via
+    # QgsWkbTypes.parseType(), que só reconhece nomes WKB exatos ("Point",
+    # "LineString", "Polygon"...). A forma curta "Line" NÃO é reconhecida
+    # (no QGIS 3.x era tolerado; no 4.x a URI vira WkbType::Unknown) e a
+    # camada nascia INVÁLIDA: triângulo de alerta no painel de Camadas e
+    # nenhuma linha desenhada no canvas ou no relatório (que mostrava só o
+    # MDE em cinza). Por isso a URI usa "LineString".
+    #
+    # O CRS só entra na URI quando o MDE tem um CRS válido. Quando não tem
+    # (carimbo mostra "CRS: —"), a camada herda o CRS (igualmente indefinido)
+    # do próprio MDE via setCrs: atribuir EPSG:4326 por padrão faria o QGIS
+    # reprojetar coordenadas métricas como graus e as linhas sumiriam do mapa.
     camada = QgsVectorLayer(
-        "Line?crs={}".format(authid), nome_camada, "memory"
+        "LineString?crs={}".format(authid) if authid else "LineString?",
+        nome_camada,
+        "memory",
     )
+    if not camada.isValid():
+        raise RuntimeError(
+            "Falha ao criar a camada 'Rede de drenagem (Strahler)': fonte "
+            "vetorial inválida (LineString). Verifique o CRS do MDE."
+        )
+    if not authid:
+        from qgis.core import QgsCoordinateReferenceSystem
+
+        camada.setCrs(QgsCoordinateReferenceSystem())
     prov = camada.dataProvider()
     prov.addAttributes([QgsField("ordem", TIPO_INT), QgsField("extensao_m", TIPO_DOUBLE)])
     camada.updateFields()
@@ -384,11 +410,27 @@ def criar_camada_terracos(resultado_terraco, nome_camada="Terraços (comportamen
     terreno.calcular_terraco_comportamento.
     """
     meta = resultado_terraco["meta"]
-    authid = meta.get("crs_authid") or "EPSG:4326"
+    authid = meta.get("crs_authid") or ""
 
+    # "Polygon" é um nome WKB válido para o provedor memory (diferente de
+    # "Line"); a validação explícita abaixo garante que uma eventual
+    # mudança de API não registre uma camada quebrada silenciosamente.
+    # Como na drenagem: sem CRS válido no MDE, o CRS indefinido do próprio
+    # MDE é herdado (evita reprojetar coordenadas métricas como graus).
     camada = QgsVectorLayer(
-        "Polygon?crs={}".format(authid), nome_camada, "memory"
+        "Polygon?crs={}".format(authid) if authid else "Polygon?",
+        nome_camada,
+        "memory",
     )
+    if not camada.isValid():
+        raise RuntimeError(
+            "Falha ao criar a camada 'Terraços (comportamento hídrico)': "
+            "fonte vetorial inválida (Polygon)."
+        )
+    if not authid:
+        from qgis.core import QgsCoordinateReferenceSystem
+
+        camada.setCrs(QgsCoordinateReferenceSystem())
     prov = camada.dataProvider()
     prov.addAttributes(
         [
