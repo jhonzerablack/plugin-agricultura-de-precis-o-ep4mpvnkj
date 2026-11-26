@@ -11,7 +11,6 @@ nunca como sucesso.
 
 import os
 import json
-import urllib.request
 import urllib.error
 from datetime import datetime
 
@@ -21,8 +20,9 @@ from qgis.core import QgsProject, QgsRasterLayer, QgsMessageLog, Qgis
 from .indices import calcular_estatisticas_rgb
 from .terreno_dialog import PainelTerreno
 from .qt_compat import BOTAO_FECHAR
+from .rede import enviar_json
 
-VERSAO_PLUGIN = "1.1.3"
+VERSAO_PLUGIN = "1.1.4"
 
 # Limiar de segurança: ExG/TGI normalizados ficam sempre em -1..1.
 # Valores acima disso indicam uma versão antiga do plugin calculando na escala bruta.
@@ -377,45 +377,38 @@ class AgriculturaPrecisaoDialog(QtWidgets.QDialog):
             }
         }
 
+        self.lbl_status.setText("Status: enviando resultados ao Painel Web (até 2 tentativas)...")
+        QtWidgets.QApplication.processEvents()
+
         try:
-            req_data = json.dumps(payload).encode("utf-8")
-            req = urllib.request.Request(
-                endpoint,
-                data=req_data,
-                headers={
-                    "Content-Type": "application/json",
-                    "User-Agent": "QGIS-Plugin-AgriculturaPrecisao/{}".format(VERSAO_PLUGIN)
-                },
-                method="POST"
-            )
-
-            with urllib.request.urlopen(req, timeout=15) as resp:
-                resp_body = resp.read().decode("utf-8")
-                resp_json = json.loads(resp_body)
-
-                self.lbl_status.setText(f"Status: Sincronizado com sucesso! ID: {resp_json.get('resultado_id', 'ok')}")
-                QtWidgets.QMessageBox.information(
-                    self,
-                    "Sincronização Concluída",
-                    f"Resultados enviados com sucesso para o Painel Web!\n\n"
-                    f"Talha: {resp_json.get('talha_nome', talha_nome)}\n"
-                    f"VARI: {self.valores_calculados.get('vari', 0.0)}\n"
-                    f"ExG: {self.valores_calculados.get('exg', 0.0)}\n"
-                    f"GLI: {self.valores_calculados.get('gli', 0.0)}\n"
-                    f"TGI: {self.valores_calculados.get('tgi', 0.0)}"
-                )
+            resp_json, erro = enviar_json(endpoint, payload, VERSAO_PLUGIN)
         except urllib.error.HTTPError as he:
-            err_msg = he.read().decode("utf-8")
-            self.lbl_status.setText(f"Status: Erro HTTP {he.code}")
+            try:
+                err_msg = he.read().decode("utf-8")
+            except Exception:
+                err_msg = str(he)
+            self.lbl_status.setText(f"Status: Erro HTTP {he.code} — o servidor do painel respondeu com erro.")
             QtWidgets.QMessageBox.critical(
                 self,
-                "Erro ao Enviar",
-                f"O servidor do painel retornou erro {he.code}:\n{err_msg}"
+                "Erro do Servidor do Painel",
+                f"O servidor do painel retornou erro {he.code}:\n{err_msg}\n\n"
+                f"Se o erro persistir, verifique a URL do Painel Web ou avise o suporte."
             )
-        except Exception as ex:
-            self.lbl_status.setText("Status: Falha na conexão de rede.")
-            QtWidgets.QMessageBox.critical(
-                self,
-                "Falha na Comunicação",
-                f"Não foi possível conectar ao endpoint {endpoint}:\n{str(ex)}"
-            )
+            return
+
+        if erro:
+            self.lbl_status.setText("Status: Falha na conexão de rede (possível firewall/proxy).")
+            QtWidgets.QMessageBox.critical(self, "Falha na Comunicação", erro)
+            return
+
+        self.lbl_status.setText(f"Status: Sincronizado com sucesso! ID: {resp_json.get('resultado_id', 'ok')}")
+        QtWidgets.QMessageBox.information(
+            self,
+            "Sincronização Concluída",
+            f"Resultados enviados com sucesso para o Painel Web!\n\n"
+            f"Talha: {resp_json.get('talha_nome', talha_nome)}\n"
+            f"VARI: {self.valores_calculados.get('vari', 0.0)}\n"
+            f"ExG: {self.valores_calculados.get('exg', 0.0)}\n"
+            f"GLI: {self.valores_calculados.get('gli', 0.0)}\n"
+            f"TGI: {self.valores_calculados.get('tgi', 0.0)}"
+        )

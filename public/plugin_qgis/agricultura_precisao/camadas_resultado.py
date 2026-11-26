@@ -29,7 +29,6 @@ from qgis.core import (
     QgsLineSymbol,
     QgsProject,
     QgsRasterLayer,
-    QgsRasterShader,
     QgsRendererCategory,
     QgsSingleBandPseudoColorRenderer,
     QgsVectorFileWriter,
@@ -44,6 +43,8 @@ from .qt_compat import (
     TIPO_DOUBLE,
     TIPO_INT,
     TIPO_TEXTO,
+    criar_item_rampa,
+    criar_raster_shader,
 )
 from .terreno import CLASSES_EMBRAPA, CORES_TERRACO, ROTULOS_TERRACO
 
@@ -94,6 +95,19 @@ def _cor_qcolor(hex_cor):
     return QColor(hex_cor)
 
 
+def _criar_funcao_rampa_discreta(itens_defs):
+    """Cria uma QgsColorRampShader discreta a partir de definições simples.
+
+    itens_defs: lista de (valor, cor_hex, rotulo).
+    """
+    funcao = QgsColorRampShader()
+    funcao.setColorRampType(RAMPA_DISCRETA)
+    funcao.setColorRampItemList(
+        [criar_item_rampa(v, _cor_qcolor(cor), rot) for v, cor, rot in itens_defs]
+    )
+    return funcao
+
+
 def _driver_gdal_tiff():
     """Driver GDAL GTiff (import preguiçoso: nem todo build expõe `osgeo`)."""
     from osgeo import gdal
@@ -141,13 +155,17 @@ def criar_camada_declividade(resultado_declive, nome_camada="Declividade (classe
     if not camada.isValid():
         raise RuntimeError("Falha ao criar o raster de declividade no QGIS")
 
-    shader = QgsColorRampShader()
-    shader.setColorRampType(RAMPA_DISCRETA)
-    itens = []
-    for idx, (_lo, _hi, nome_classe, cor) in enumerate(CLASSES_EMBRAPA):
-        itens.append(QgsColorRampShader.ColorRampItem(float(idx + 1), _cor_qcolor(cor), nome_classe))
-    shader.setColorRampItemList(itens)
-    renderer = QgsSingleBandPseudoColorRenderer(camada.dataProvider(), 1, QgsRasterShader(shader))
+    shader = criar_raster_shader(
+        _criar_funcao_rampa_discreta(
+            [
+                (float(idx + 1), cor, nome_classe)
+                for idx, (_lo, _hi, nome_classe, cor) in enumerate(CLASSES_EMBRAPA)
+            ]
+        )
+    )
+    # Construtor do renderer é o mesmo nas duas versões (QGIS 3.x e 4.x);
+    # a única mudança relevante é no QgsRasterShader, resolvido por qt_compat.
+    renderer = QgsSingleBandPseudoColorRenderer(camada.dataProvider(), 1, shader)
     camada.setRenderer(renderer)
     camada.triggerRepaint()
 

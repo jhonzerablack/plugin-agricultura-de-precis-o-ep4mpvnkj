@@ -1,4 +1,4 @@
-# Plugin Agricultura de Precisão para QGIS 3.x / 4.x (v1.1.3)
+# Plugin Agricultura de Precisão para QGIS 3.x / 4.x (v1.1.4)
 
 Este plugin tem **dois módulos**:
 
@@ -34,6 +34,16 @@ Este plugin tem **dois módulos**:
 > índices RGB" (sem ser removidos, pois a aba Análise de Terreno precisa deles);
 > e "0 pixels válidos analisados" passou a ser tratado como **falha**, não como
 > sucesso.
+
+> **Novo na v1.1.4**: correção da compatibilidade com **QGIS 4.2 (Qt6)** — a
+> criação das camadas de terreno não falha mais com "QgsRasterShader(): argument
+> 1 has unexpected type 'QgsColorRampShader'" (a função de shader agora é
+> vinculada via `setRasterShaderFunction`, padrão comum a Qt5 e Qt6, centralizado
+> em `qt_compat.py`). E a sincronização com o Painel Web ficou mais tolerante:
+> **2 tentativas automáticas**, **timeout de 30 s**, uso do **proxy do sistema**
+> e mensagens de erro amigáveis que explicam o bloqueio típico de
+> **firewall/proxy corporativo** (ex.: rede Emater) em vez do erro SSL cru. A
+> verificação do certificado SSL nunca é desativada.
 
 ## Módulo 2 — Análise de Terreno (novo na v1.1.0):
 1. **Mapa de Declividade (classes Embrapa)**:

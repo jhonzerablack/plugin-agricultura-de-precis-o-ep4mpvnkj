@@ -166,6 +166,14 @@ export default function DownloadPlugin() {
               </span>
               <span className="flex items-center gap-1.5">
                 <CheckCircle2 className="size-4 text-primary" aria-hidden="true" />
+                Compatível com QGIS 4.2 (v1.1.4)
+              </span>
+              <span className="flex items-center gap-1.5">
+                <CheckCircle2 className="size-4 text-primary" aria-hidden="true" />
+                Sincronização com retry e aviso de firewall/proxy
+              </span>
+              <span className="flex items-center gap-1.5">
+                <CheckCircle2 className="size-4 text-primary" aria-hidden="true" />
                 Análise de Terreno (MDE)
               </span>
               <span className="flex items-center gap-1.5">
@@ -200,23 +208,36 @@ export default function DownloadPlugin() {
         </CardContent>
       </Card>
 
-      {/* Novidades da v1.1.3 — proteção contra camada inadequada */}
+      {/* Novidades da v1.1.4 — compatibilidade QGIS 4.2 e rede resiliente */}
       <Card className="border-amber-500/30 bg-amber-500/5">
         <CardHeader>
           <CardTitle className="text-lg flex items-center gap-2">
             <ShieldCheck className="size-5 text-amber-600" aria-hidden="true" />
-            Novo na v{VERSAO_PLUGIN}: proteção contra a camada errada
+            Novo na v{VERSAO_PLUGIN}: QGIS 4.2 e sincronização mais robusta
           </CardTitle>
           <CardDescription>
-            Na aba "Índices de Vegetação", o plugin agora ajuda a não escolher o MDE por engano:
+            Correções de compatibilidade e de rede reportadas por usuários no QGIS 4.2:
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-2 text-sm text-muted-foreground">
           <p>
-            • <strong className="text-foreground">Camada validada antes de calcular:</strong> se o
-            raster selecionado tiver menos de 3 bandas (ex.: um MDE/DEM de 1 banda cinza), o plugin{' '}
-            <strong className="text-foreground">recusa o cálculo</strong> e pede o ortomosaico RGB
-            do drone (3 bandas: R, G, B).
+            • <strong className="text-foreground">Corrigido no QGIS 4.2 (Qt6):</strong> a geração de
+            mapas de terreno não falha mais com "QgsRasterShader(): argument 1 has unexpected type"
+            — a estilização dos rasters de declividade agora usa a API compatível com Qt6 e segue
+            funcionando no QGIS 3.x.
+          </p>
+          <p>
+            • <strong className="text-foreground">Sincronização com retry:</strong> o envio ao
+            Painel Web tenta 2 vezes, usa timeout de 30 s e respeita o proxy do sistema. Falhas de
+            rede ganham mensagem explicativa (firewall/proxy corporativo) com orientação, em vez do
+            erro SSL cru.
+          </p>
+          <p>
+            •{' '}
+            <strong className="text-foreground">Camada validada antes de calcular (v1.1.3):</strong>{' '}
+            se o raster selecionado tiver menos de 3 bandas (ex.: um MDE/DEM de 1 banda cinza), o
+            plugin <strong className="text-foreground">recusa o cálculo</strong> e pede o
+            ortomosaico RGB do drone (3 bandas: R, G, B).
           </p>
           <p>
             • <strong className="text-foreground">Ortomosaicos primeiro na lista:</strong> no

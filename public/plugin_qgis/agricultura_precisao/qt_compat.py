@@ -104,6 +104,40 @@ GEOM_POLIGONO = _resolver(
     (_QgsWkbTypes, "PolygonGeometry"),
 )
 
+# Shader de raster: no QGIS 4.x (PyQt6/sip atual) o construtor de QgsRasterShader
+# não aceita mais a função de shader como argumento (erro "argument 1 has
+# unexpected type 'QgsColorRampShader'"); no 3.x aceitava. O caminho comum às
+# duas versões é construir sem argumentos e chamar setRasterShaderFunction().
+def criar_raster_shader(funcao_shader):
+    """Cria um QgsRasterShader com a função dada, compatível com 3.x e 4.x.
+
+    funcao_shader: instância de QgsColorRampShader (ou outra
+    QgsRasterShaderFunction). A função passa a pertencer ao shader (o QGIS
+    assume a propriedade).
+    """
+    QgsRasterShader = _obter("QgsRasterShader")
+    if QgsRasterShader is None:
+        raise RuntimeError("QgsRasterShader não disponível nesta versão do QGIS")
+    shader = QgsRasterShader()
+    setter = getattr(shader, "setRasterShaderFunction", None)
+    if setter is not None:
+        setter(funcao_shader)
+    else:  # QGIS 3.x muito antigo: aceita via construtor
+        shader = QgsRasterShader(funcao_shader)
+    return shader
+
+
+# Itens de rampa de cor do QgsColorRampShader (construtor é o mesmo nas duas
+# versões, mas a classe pode não existir em builds muito antigos)
+def criar_item_rampa(valor, cor, rotulo=""):
+    """Cria um QgsColorRampShader.ColorRampItem compatível com 3.x e 4.x."""
+    if _QgsColorRampShader is None:
+        raise RuntimeError("QgsColorRampShader não disponível nesta versão do QGIS")
+    if rotulo is None:
+        rotulo = ""
+    return _QgsColorRampShader.ColorRampItem(float(valor), cor, str(rotulo))
+
+
 # Escrita de GeoPackage
 ACAO_SOBRESCREVER_ARQUIVO = _resolver(
     (_QgsVectorFileWriter, "ActionOnExistingFile.CreateOrOverwriteFile"),

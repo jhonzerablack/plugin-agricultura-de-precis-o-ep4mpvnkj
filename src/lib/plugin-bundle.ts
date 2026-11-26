@@ -8,7 +8,7 @@
 // O download busca os arquivos pela URL de mesma origem (/plugin_qgis/…),
 // monta o ZIP (Store) 100% client-side e devolve um Blob.
 
-export const VERSAO_PLUGIN = '1.1.3'
+export const VERSAO_PLUGIN = '1.1.4'
 
 export interface ArquivoPlugin {
   pathInZip: string
@@ -61,6 +61,10 @@ export const ARQUIVOS_PLUGIN: ArquivoPlugin[] = [
   {
     pathInZip: 'agricultura_precisao/qt_compat.py',
     url: '/plugin_qgis/agricultura_precisao/qt_compat.py',
+  },
+  {
+    pathInZip: 'agricultura_precisao/rede.py',
+    url: '/plugin_qgis/agricultura_precisao/rede.py',
   },
 ]
 
