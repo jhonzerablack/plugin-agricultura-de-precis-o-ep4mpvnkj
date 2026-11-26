@@ -35,12 +35,19 @@ from qgis.core import (
     QgsPrintLayout,
     QgsProject,
     QgsRectangle,
-    QgsUnitTypes,
 )
 from qgis.PyQt.QtCore import QRectF
 from qgis.PyQt.QtGui import QColor, QFont
 
-VERSAO_PLUGIN = "1.1.0"
+from .qt_compat import (
+    EXPORT_SUCESSO,
+    FORMA_RETANGULO,
+    PAGINA_PAISAGEM,
+    UNIDADE_METROS,
+    UNIDADE_MM,
+)
+
+VERSAO_PLUGIN = "1.1.1"
 COR_HEADER = "#2e5d34"  # verde-campo do cabeçalho
 COR_SUAVE = "#5a6b5d"   # cinza-esverdeado dos textos auxiliares
 CREDITOS = "Plugin Agricultura de Precisão v{} · Classes de relevo Embrapa".format(VERSAO_PLUGIN)
@@ -54,8 +61,8 @@ ALTURA_PAGINA = 210.0
 # ---------------------------------------------------------------------------
 def _posicionar(item, x, y, w, h):
     """Move/redimensiona um item de layout em milímetros."""
-    item.attemptMove(QgsLayoutPoint(x, y, QgsUnitTypes.LayoutMillimeters))
-    item.attemptResize(QgsLayoutSize(w, h, QgsUnitTypes.LayoutMillimeters))
+    item.attemptMove(QgsLayoutPoint(x, y, UNIDADE_MM))
+    item.attemptResize(QgsLayoutSize(w, h, UNIDADE_MM))
 
 
 def _rotulo(layout, texto, tamanho_pt, cor="#222222", negrito=False):
@@ -74,7 +81,7 @@ def _rotulo(layout, texto, tamanho_pt, cor="#222222", negrito=False):
 def _caixa(layout, cor, x, y, w, h, cor_borda="#666666"):
     """Retângulo decorativo (faixas, fundos de blocos)."""
     caixa = QgsLayoutItemShape(layout)
-    caixa.setShapeType(QgsLayoutItemShape.Rectangle)
+    caixa.setShapeType(FORMA_RETANGULO)
     caixa.setFillColor(QColor(cor))
     caixa.setStrokeColor(QColor(cor_borda))
     caixa.setStrokeWidth(0.2)
@@ -88,7 +95,10 @@ def _nova_pagina_a4_paisagem(nome):
     layout.initializeDefaults()
     layout.setName(nome)
     pagina = layout.pageCollection().page(0)
-    pagina.setPageSize("A4", QgsLayoutItemPage.Landscape)
+    if PAGINA_PAISAGEM is not None:
+        pagina.setPageSize("A4", PAGINA_PAISAGEM)
+    else:
+        pagina.setPageSize("A4")
     return layout
 
 
@@ -150,7 +160,7 @@ def _adicionar_escala(layout, mapa, x, y, w=70, h=14):
     barra.setStyle("Single Box")
     barra.setLinkedMap(mapa)
     try:
-        barra.applyDefaultSize(QgsUnitTypes.DistanceMeters)
+        barra.applyDefaultSize(UNIDADE_METROS)
     except TypeError:  # QGIS < 3.10: sem argumento de unidade
         barra.applyDefaultSize()
     barra.setNumberOfSegments(4)
@@ -278,7 +288,7 @@ def _exportar_imagem(layout, caminho_saida, dpi=200):
     settings = QgsLayoutExporter.ImageExportSettings()
     settings.dpi = dpi
     resultado = exporter.exportToImage(caminho_saida, settings)
-    return resultado == QgsLayoutExporter.Success and os.path.exists(caminho_saida)
+    return resultado == EXPORT_SUCESSO and os.path.exists(caminho_saida)
 
 
 # ---------------------------------------------------------------------------

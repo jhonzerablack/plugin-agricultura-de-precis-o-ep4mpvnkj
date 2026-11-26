@@ -1,0 +1,121 @@
+# -*- coding: utf-8 -*-
+"""
+Compatibilidade entre QGIS 3.x (Qt5 / PyQt5) e QGIS 4.x (Qt6 / PyQt6).
+
+No QGIS 4 os enums do Qt e do qgis.core são "scoped" (ex.: ``QDialogButtonBox.StandardButton.Close``,
+``Qgis.MessageLevel.Info``) e vários nomes antigos deixaram de existir. Este módulo resolve
+cada enum uma única vez, tentando primeiro a forma nova e depois a antiga, para que o restante
+do plugin use as mesmas constantes nas duas versões do QGIS.
+"""
+
+from qgis import core as qgis_core
+from qgis.PyQt import QtCore, QtWidgets
+
+try:  # Qt6: QAction passou a viver em QtGui
+    from qgis.PyQt.QtGui import QAction  # noqa: F401
+except ImportError:  # Qt5: QAction em QtWidgets
+    from qgis.PyQt.QtWidgets import QAction  # noqa: F401
+
+
+def _resolver(*candidatos):
+    """Devolve o primeiro atributo encontrado, percorrendo 'A.B' como caminho."""
+    for base, caminho in candidatos:
+        valor = base
+        for parte in caminho.split("."):
+            valor = getattr(valor, parte, None)
+            if valor is None:
+                break
+        if valor is not None:
+            return valor
+    return None
+
+
+def _obter(nome):
+    return getattr(qgis_core, nome, None)
+
+
+_Qgis = _obter("Qgis")
+_QgsUnitTypes = _obter("QgsUnitTypes")
+_QgsWkbTypes = _obter("QgsWkbTypes")
+_QgsLayoutItemPage = _obter("QgsLayoutItemPage")
+_QgsLayoutItemShape = _obter("QgsLayoutItemShape")
+_QgsLayoutExporter = _obter("QgsLayoutExporter")
+_QgsColorRampShader = _obter("QgsColorRampShader")
+_QgsVectorFileWriter = _obter("QgsVectorFileWriter")
+_QMetaType = getattr(QtCore, "QMetaType", None)
+_QVariant = getattr(QtCore, "QVariant", None)
+_QDialogButtonBox = QtWidgets.QDialogButtonBox
+
+# Botões padrão da caixa de diálogo
+BOTAO_FECHAR = _resolver(
+    (_QDialogButtonBox, "StandardButton.Close"),
+    (_QDialogButtonBox, "Close"),
+)
+
+# Tipos de campo para QgsField
+TIPO_INT = _resolver((_QMetaType, "Type.Int"), (_QMetaType, "Int"), (_QVariant, "Int"))
+TIPO_DOUBLE = _resolver(
+    (_QMetaType, "Type.Double"), (_QMetaType, "Double"), (_QVariant, "Double")
+)
+TIPO_TEXTO = _resolver(
+    (_QMetaType, "Type.QString"), (_QMetaType, "QString"), (_QVariant, "String")
+)
+
+# Níveis de mensagem na barra do QGIS
+NIVEL_INFO = _resolver((_Qgis, "MessageLevel.Info"), (_Qgis, "Info"))
+NIVEL_SUCESSO = _resolver((_Qgis, "MessageLevel.Success"), (_Qgis, "Success"))
+
+# Unidades (layout em milímetros, distâncias em metros e pés)
+UNIDADE_MM = _resolver(
+    (_Qgis, "LayoutUnit.Millimeters"),
+    (_QgsUnitTypes, "LayoutMillimeters"),
+)
+UNIDADE_METROS = _resolver(
+    (_Qgis, "DistanceUnit.Meters"),
+    (_QgsUnitTypes, "DistanceMeters"),
+)
+UNIDADE_PES = _resolver(
+    (_Qgis, "DistanceUnit.Feet"),
+    (_QgsUnitTypes, "DistanceFeet"),
+)
+
+# Layout de impressão
+PAGINA_PAISAGEM = _resolver(
+    (_QgsLayoutItemPage, "Orientation.Landscape"),
+    (_QgsLayoutItemPage, "Landscape"),
+)
+FORMA_RETANGULO = _resolver(
+    (_QgsLayoutItemShape, "ShapeType.Rectangle"),
+    (_QgsLayoutItemShape, "Rectangle"),
+)
+EXPORT_SUCESSO = _resolver(
+    (_QgsLayoutExporter, "ExportResult.Success"),
+    (_QgsLayoutExporter, "Success"),
+)
+
+# Renderização e geometria
+RAMPA_DISCRETA = _resolver(
+    (_QgsColorRampShader, "Type.Discrete"),
+    (_QgsColorRampShader, "Discrete"),
+    (_Qgis, "ColorRampType.Discrete"),
+)
+GEOM_POLIGONO = _resolver(
+    (_Qgis, "GeometryType.Polygon"),
+    (_QgsWkbTypes, "PolygonGeometry"),
+)
+
+# Escrita de GeoPackage
+ACAO_SOBRESCREVER_ARQUIVO = _resolver(
+    (_QgsVectorFileWriter, "ActionOnExistingFile.CreateOrOverwriteFile"),
+    (_QgsVectorFileWriter, "CreateOrOverwriteFile"),
+)
+ACAO_SOBRESCREVER_CAMADA = _resolver(
+    (_QgsVectorFileWriter, "ActionOnExistingFile.CreateOrOverwriteLayer"),
+    (_QgsVectorFileWriter, "CreateOrOverwriteLayer"),
+)
+
+
+def executar_dialogo(dialogo):
+    """Abre um diálogo modal: ``exec`` no PyQt6 e ``exec_`` no PyQt5."""
+    metodo = getattr(dialogo, "exec", None) or getattr(dialogo, "exec_")
+    return metodo()

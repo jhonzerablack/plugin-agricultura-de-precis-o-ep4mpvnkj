@@ -38,7 +38,7 @@ def _ler_mde(raster_layer, max_dim=1000):
     alt = max(2, int(round(h * escala)))
 
     bloco = provider.block(1, extent, larg, alt)
-    dt_tipo = bloco.dataType()  # enum Qgis.DataType
+    dt_tipo = int(getattr(bloco.dataType(), "value", bloco.dataType()))  # enum Qgis.DataType
     dt_map = {
         0: np.uint8, 1: np.uint16, 2: np.int16, 3: np.uint32,
         4: np.int32, 5: np.float32, 6: np.float64,
@@ -71,13 +71,13 @@ def _ler_mde(raster_layer, max_dim=1000):
     px = (xmax - xmin) / larg
     py = (ymax - ymin) / alt
 
-    from qgis.core import QgsUnitTypes
+    from .qt_compat import UNIDADE_METROS, UNIDADE_PES
 
     crs = raster_layer.crs()
-    unidade = crs.mapUnits() if crs.isValid() else QgsUnitTypes.DistanceMeters
-    if unidade == QgsUnitTypes.DistanceFeet:
+    unidade = crs.mapUnits() if crs.isValid() else UNIDADE_METROS
+    if unidade == UNIDADE_PES:
         unidade_m = 0.3048
-    elif unidade == QgsUnitTypes.DistanceMeters:
+    elif unidade == UNIDADE_METROS:
         unidade_m = 1.0
     else:
         unidade_m = 1.0  # graus: impreciso — o usuário deve reprojetar para métrico

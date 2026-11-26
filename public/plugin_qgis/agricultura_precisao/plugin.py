@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-Classe principal do Plugin de Agricultura de Precisão para QGIS 3.x.
+Classe principal do Plugin de Agricultura de Precisão para QGIS 3.x e 4.x.
 Adiciona botões na barra de ferramentas e nos menus do QGIS:
 
 - "Índices de Vegetação" (VARI, ExG, GLI, TGI + sincronização com o painel);
@@ -12,11 +12,12 @@ Abre a mesma janela, garantindo que a aba correspondente fique ativa.
 import os
 from qgis.PyQt.QtCore import QSettings, QTranslator, qVersion, QCoreApplication  # noqa: F401
 from qgis.PyQt.QtGui import QIcon
-from qgis.PyQt.QtWidgets import QAction
 
+from .qt_compat import QAction, executar_dialogo
 from .dialog import AgriculturaPrecisaoDialog
 
 MENU = "Agricultura de Precisão"
+ICONE = "icon.svg"
 
 
 class AgriculturaPrecisaoPlugin:
@@ -28,7 +29,7 @@ class AgriculturaPrecisaoPlugin:
         self.dialog = None
 
     def _icone(self):
-        icon_path = os.path.join(self.plugin_dir, "icon.png")
+        icon_path = os.path.join(self.plugin_dir, ICONE)
         if os.path.exists(icon_path):
             return QIcon(icon_path)
         return QIcon()
@@ -76,7 +77,7 @@ class AgriculturaPrecisaoPlugin:
             self.dialog = AgriculturaPrecisaoDialog(self.iface)
         self.dialog.abas.setCurrentIndex(indice_aba)
         self.dialog.show()
-        self.dialog.exec_()
+        executar_dialogo(self.dialog)
 
     def run_indices(self):
         """Abre a janela do plugin na aba de Índices de Vegetação."""

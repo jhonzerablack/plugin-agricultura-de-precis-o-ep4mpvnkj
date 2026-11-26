@@ -35,9 +35,16 @@ from qgis.core import (
     QgsVectorFileWriter,
     QgsVectorLayer,
 )
-from qgis.PyQt.QtCore import QVariant
 from qgis.PyQt.QtGui import QColor
 
+from .qt_compat import (
+    ACAO_SOBRESCREVER_ARQUIVO,
+    ACAO_SOBRESCREVER_CAMADA,
+    RAMPA_DISCRETA,
+    TIPO_DOUBLE,
+    TIPO_INT,
+    TIPO_TEXTO,
+)
 from .terreno import CLASSES_EMBRAPA, CORES_TERRACO, ROTULOS_TERRACO
 
 # ---------------------------------------------------------------------------
@@ -135,7 +142,7 @@ def criar_camada_declividade(resultado_declive, nome_camada="Declividade (classe
         raise RuntimeError("Falha ao criar o raster de declividade no QGIS")
 
     shader = QgsColorRampShader()
-    shader.setColorRampType(QgsColorRampShader.Discrete)
+    shader.setColorRampType(RAMPA_DISCRETA)
     itens = []
     for idx, (_lo, _hi, nome_classe, cor) in enumerate(CLASSES_EMBRAPA):
         itens.append(QgsColorRampShader.ColorRampItem(float(idx + 1), _cor_qcolor(cor), nome_classe))
@@ -212,7 +219,7 @@ def criar_camada_drenagem(resultado_drenagem, nome_camada="Rede de drenagem (Str
         "Line?crs={}".format(authid), nome_camada, "memory"
     )
     prov = camada.dataProvider()
-    prov.addAttributes([QgsField("ordem", QVariant.Int), QgsField("extensao_m", QVariant.Double)])
+    prov.addAttributes([QgsField("ordem", TIPO_INT), QgsField("extensao_m", TIPO_DOUBLE)])
     camada.updateFields()
 
     feats = []
@@ -262,9 +269,9 @@ def criar_camada_terracos(resultado_terraco, nome_camada="Terraços (comportamen
     prov = camada.dataProvider()
     prov.addAttributes(
         [
-            QgsField("comportamento", QVariant.String),
-            QgsField("area_ha", QVariant.Double),
-            QgsField("elevacao_m", QVariant.Double),
+            QgsField("comportamento", TIPO_TEXTO),
+            QgsField("area_ha", TIPO_DOUBLE),
+            QgsField("elevacao_m", TIPO_DOUBLE),
         ]
     )
     camada.updateFields()
@@ -319,12 +326,12 @@ def exportar_gpkg(camadas, nome_arquivo="resultados_terreno.gpkg"):
             pass
     opts = QgsVectorFileWriter.SaveVectorOptions()
     opts.driverName = "GPKG"
-    opts.actionOnExistingFile = QgsVectorFileWriter.CreateOrOverwriteFile
+    opts.actionOnExistingFile = ACAO_SOBRESCREVER_ARQUIVO
     for cam in camadas:
         if not isinstance(cam, QgsVectorLayer) or not cam.isValid():
             continue
         QgsVectorFileWriter.writeAsVectorFormatV3(
             cam, caminho, QgsProject.instance().transformContext(), opts
         )
-        opts.actionOnExistingFile = QgsVectorFileWriter.CreateOrOverwriteLayer
+        opts.actionOnExistingFile = ACAO_SOBRESCREVER_CAMADA
     return caminho

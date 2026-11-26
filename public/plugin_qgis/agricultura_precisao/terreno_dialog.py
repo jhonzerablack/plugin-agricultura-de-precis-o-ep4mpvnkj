@@ -25,9 +25,9 @@ from qgis.core import (
     QgsProject,
     QgsRasterLayer,
     QgsVectorLayer,
-    Qgis,
 )
 
+from .qt_compat import GEOM_POLIGONO, NIVEL_INFO, NIVEL_SUCESSO
 from .terreno import (
     calcular_declividade,
     calcular_drenagem,
@@ -178,7 +178,7 @@ class PainelTerreno(QtWidgets.QWidget):
             if isinstance(cam, QgsRasterLayer):
                 self.combo_mde.addItem(cam.name(), cam.id())
                 tem_mde = True
-            elif isinstance(cam, QgsVectorLayer) and cam.geometryType() == 2:  # Polygon
+            elif isinstance(cam, QgsVectorLayer) and cam.geometryType() == GEOM_POLIGONO:
                 self.combo_terraco.addItem(cam.name(), cam.id())
 
         if not tem_mde:
@@ -271,7 +271,7 @@ class PainelTerreno(QtWidgets.QWidget):
             self.iface.messageBar().pushMessage(
                 "Agricultura de Precisão",
                 "Análise de terreno concluída. Exporte os relatórios na seção 'Resultados'.",
-                level=Qgis.Info,
+                level=NIVEL_INFO,
             )
         except Exception as exc:  # noqa: BLE001 — mensagem ao usuário
             self.progresso.setValue(0)
@@ -340,7 +340,7 @@ class PainelTerreno(QtWidgets.QWidget):
         self.iface.messageBar().pushMessage(
             "Agricultura de Precisão",
             "Relatórios de terreno exportados em {}".format(pasta),
-            level=Qgis.Success,
+            level=NIVEL_SUCESSO,
         )
         self.lbl_status.setText(
             "Status: {} relatório(s) exportado(s) em {}.".format(len(arquivos), pasta)

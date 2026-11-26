@@ -39,7 +39,7 @@ export default function DownloadPlugin() {
       document.body.removeChild(a)
       URL.revokeObjectURL(url)
 
-      toast.success('Download do pacote do plugin v1.1.0 iniciado com sucesso!')
+      toast.success('Download do pacote do plugin v1.1.1 iniciado com sucesso!')
     } catch (err) {
       console.error('Falha ao gerar o pacote do plugin:', err)
       toast.error('Erro ao montar o pacote do plugin. Verifique sua conexão e tente novamente.')
@@ -51,7 +51,7 @@ export default function DownloadPlugin() {
   const arquivosNoPacote = [
     {
       nome: 'metadata.txt',
-      desc: 'Metadados oficiais do plugin (v1.1.0) e compatibilidade com QGIS 3.10 a 4.x',
+      desc: 'Metadados oficiais do plugin (v1.1.1) e compatibilidade com QGIS 3.10 a 4.x',
     },
     {
       nome: '__init__.py',
@@ -89,7 +89,7 @@ export default function DownloadPlugin() {
       <div>
         <div className="flex items-center gap-2 mb-2">
           <Badge variant="outline" className="border-primary text-primary text-xs">
-            Versão Estável 1.1.0
+            Versão Estável 1.1.1
           </Badge>
           <Badge variant="secondary" className="text-xs">
             Compatível com QGIS 3.10 a 4.x

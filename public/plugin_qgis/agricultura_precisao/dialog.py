@@ -15,6 +15,7 @@ from qgis.core import QgsProject, QgsRasterLayer, QgsMessageLog, Qgis
 
 from .indices import calcular_estatisticas_rgb
 from .terreno_dialog import PainelTerreno
+from .qt_compat import BOTAO_FECHAR
 
 class AgriculturaPrecisaoDialog(QtWidgets.QDialog):
     def __init__(self, iface, parent=None):
@@ -148,7 +149,7 @@ class AgriculturaPrecisaoDialog(QtWidgets.QDialog):
         layout.addWidget(sync_box)
 
         # Fechar
-        btn_box = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.Close)
+        btn_box = QtWidgets.QDialogButtonBox(BOTAO_FECHAR)
         btn_box.rejected.connect(self.reject)
         layout.addWidget(btn_box)
 
@@ -245,7 +246,7 @@ class AgriculturaPrecisaoDialog(QtWidgets.QDialog):
             "exg": self.valores_calculados.get("exg", 0.0),
             "gli": self.valores_calculados.get("gli", 0.0),
             "tgi": self.valores_calculados.get("tgi", 0.0),
-            "versao_plugin": "1.1.0",
+            "versao_plugin": "1.1.1",
             "raster_nome": nome_raster,
             "detalhes": {
                 "pixels_analisados": self.valores_calculados.get("total_pixels_amostrados", 0),
