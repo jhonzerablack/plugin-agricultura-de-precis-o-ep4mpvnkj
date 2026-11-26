@@ -93,6 +93,32 @@ EXPORT_SUCESSO = _resolver(
     (_QgsLayoutExporter, "Success"),
 )
 
+# Formato de renderização de texto na exportação (PDF/imagem). No padrão
+# "AlwaysOutlines" o QGIS converte cada glifo em contorno vetorial — no
+# Qt6/QGIS 4, com fonte ausente ou substituída, isso faz os rótulos do
+# relatório sumirem (só sobra a rosa dos ventos textual). "AlwaysText"
+# grava título, carimbo e legenda como texto real nas duas versões.
+FORMATO_TEXTO = _resolver(
+    (_Qgis, "TextRenderFormat.AlwaysText"),
+    (_obter("QgsRenderContext"), "TextFormatAlwaysText"),
+)
+
+
+def aplicar_texto_como_texto(settings):
+    """Marca as configurações de exportação para gravar texto como texto.
+
+    Recebe QgsLayoutExporter.PdfExportSettings() ou ImageExportSettings() e
+    define textRenderFormat = AlwaysText quando disponível (QGIS 3.4.3+).
+    Retorna as próprias settings, para uso encadeado. Em builds sem o
+    atributo, segue com o padrão do QGIS sem falhar.
+    """
+    if settings is not None and FORMATO_TEXTO is not None:
+        try:
+            settings.textRenderFormat = FORMATO_TEXTO
+        except Exception:
+            pass  # build antigo sem textRenderFormat: usa o padrão
+    return settings
+
 # Renderização e geometria
 RAMPA_DISCRETA = _resolver(
     (_QgsColorRampShader, "Type.Discrete"),

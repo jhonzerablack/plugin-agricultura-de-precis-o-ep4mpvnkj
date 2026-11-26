@@ -46,6 +46,7 @@ from .qt_compat import (
     UNIDADE_METROS,
     UNIDADE_MM,
     aplicar_estilo_forma,
+    aplicar_texto_como_texto,
 )
 
 VERSAO_PLUGIN = "1.2.0"
@@ -128,8 +129,14 @@ def _adicionar_rodape(layout, info_extra=""):
 
 
 def _criar_mapa(layout, camadas, extent, x, y, w, h):
-    """Item de mapa emoldurado com as camadas de resultado."""
+    """Item de mapa emoldurado com as camadas de resultado.
+
+    No QGIS 4.x o item de mapa PRECISA ser adicionado ao layout antes de
+    receber extent/camadas: configurar antes de addLayoutItem deixava o
+    quadro vazio no PDF/PNG exportado (relatório "em branco").
+    """
     mapa = QgsLayoutItemMap(layout)
+    layout.addLayoutItem(mapa)
     mapa.setRect(QRectF(0, 0, w, h))
     mapa.setLayers([c for c in camadas if c is not None])
     rect = QgsRectangle(extent[0], extent[1], extent[2], extent[3])
@@ -139,7 +146,8 @@ def _criar_mapa(layout, camadas, extent, x, y, w, h):
     mapa.setFrameEnabled(True)
     mapa.setFrameStrokeColor(QColor("#4d4d4d"))
     _posicionar(mapa, x, y, w, h)
-    layout.addLayoutItem(mapa)
+    mapa.setRect(QRectF(0, 0, w, h))
+    mapa.setExtent(rect)
     return mapa
 
 
@@ -295,16 +303,21 @@ def _montar_pagina(
 def _exportar_imagem(layout, caminho_saida, dpi=200):
     """Exporta o layout para PNG/JPG (formato definido pela extensão)."""
     exporter = QgsLayoutExporter(layout)
-    settings = QgsLayoutExporter.ImageExportSettings()
+    settings = aplicar_texto_como_texto(QgsLayoutExporter.ImageExportSettings())
     settings.dpi = dpi
     resultado = exporter.exportToImage(caminho_saida, settings)
     return resultado == EXPORT_SUCESSO and os.path.exists(caminho_saida)
 
 
 def _exportar_pdf(layout, caminho_saida, dpi=200):
-    """Exporta o layout para PDF (disponível no QGIS 3.x e 4.x)."""
+    """Exporta o layout para PDF (disponível no QGIS 3.x e 4.x).
+
+    O texto vai como texto real (textRenderFormat = AlwaysText) — no padrão
+    do QGIS (AlwaysOutlines) os rótulos podiam virar contornos vazios e o
+    PDF saía sem título, carimbo nem legenda.
+    """
     exporter = QgsLayoutExporter(layout)
-    settings = QgsLayoutExporter.PdfExportSettings()
+    settings = aplicar_texto_como_texto(QgsLayoutExporter.PdfExportSettings())
     settings.dpi = dpi
     try:
         resultado = exporter.exportToPdf(caminho_saida, settings)

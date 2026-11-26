@@ -41,7 +41,7 @@ from .relatorio_mapa import (
     _posicionar,
     _rotulo,
 )
-from .relatorio_tabela import _linha_tabela
+from .relatorio_tabela import _linha_tabela, _montar_tabela
 
 ROTULOS_INDICES = {
     "vari": "VARI",
@@ -112,16 +112,67 @@ def _interpretacao(indice, valor):
     )
 
 
-def _linhas_carimbo_vegetacao(talhao, raster_nome, data_voo, media, agora):
+def _linhas_carimbo_vegetacao(talhao, raster_nome, data_voo, media, agora, crs_authid=None):
     linhas = [
         "Ortomosaico: {}".format(raster_nome or "—"),
         "Talhão: {}".format(talhao or "—"),
         "Data do voo: {}".format(data_voo or "—"),
+        "CRS: {}".format(crs_authid or "—"),
         "Gerado em: {}".format(agora),
     ]
     if media is not None:
-        linhas.insert(3, "Média do índice: {:.4f}".format(media))
+        linhas.insert(4, "Média do índice: {:.4f}".format(media))
     return linhas
+
+
+def _crs_da_camada(camada, crs_authid=None):
+    """CRS da camada (fallback: parâmetro explícito; senão '—')."""
+    if crs_authid:
+        return crs_authid
+    try:
+        crs = camada.crs()
+        if crs is not None and crs.isValid():
+            return crs.authid() or "—"
+    except Exception:
+        pass
+    return "—"
+
+
+def _extensao_valida(extent, camada):
+    """Devolve a extensão em tupla, com fallback para a da própria camada."""
+    try:
+        if extent is not None and len(extent) == 4:
+            xmin, ymin, xmax, ymax = (float(v) for v in extent)
+            if xmax > xmin and ymax > ymin:
+                return (xmin, ymin, xmax, ymax)
+    except (TypeError, ValueError):
+        pass
+    ext = camada.extent()
+    return (ext.xMinimum(), ext.yMinimum(), ext.xMaximum(), ext.yMaximum())
+
+
+def _tabela_medias(layout, medias, x, y, w):
+    """Tabela com a média dos 4 índices (cabeçalho + linha de valores).
+
+    medias: dict {"vari": float|None, "exg": ..., "gli": ..., "tgi": ...}.
+    """
+    chaves = list(ROTULOS_INDICES.keys())
+    _montar_tabela(layout, x, y, w, "Médias dos índices nesta sessão (escala -1 a 1)")
+    yy = y + 6.5
+    _linha_tabela(
+        layout, x, yy, w,
+        tuple(ROTULOS_INDICES[ch] for ch in chaves),
+        negrito=True,
+    )
+    yy += 5.5
+    _linha_tabela(
+        layout, x, yy, w,
+        tuple(
+            "{:.4f}".format(medias[ch]) if medias.get(ch) is not None else "—"
+            for ch in chaves
+        ),
+    )
+    return yy + 5.5
 
 
 def gerar_relatorio_vegetacao(
@@ -135,17 +186,32 @@ def gerar_relatorio_vegetacao(
     pasta_saida,
     prefixo="relatorio_vegetacao",
     formato="png",
+    medias_indices=None,
+    crs_authid=None,
 ):
     """Gera o relatório "Mapa de Saúde da Vegetação — <índice>".
 
-    camada_mapa: QgsRasterLayer do mapa de calor do índice (mapa_calor.py).
-    extent:      (xmin, ymin, xmax, ymax) da extensão do ortomosaico.
-    indice:      chave do índice ("vari", "exg", "gli" ou "tgi").
-    media_indice: média normalizada (-1..1) calculada pela aba (ou None).
-    formato:     "png", "jpg" ou "pdf".
+    camada_mapa:   QgsRasterLayer do mapa de calor do índice (mapa_calor.py).
+    extent:        (xmin, ymin, xmax, ymax) da extensão do ortomosaico
+                   (opcional — cai para a extensão da camada do mapa).
+    indice:        chave do índice ("vari", "exg", "gli" ou "tgi").
+    media_indice:  média normalizada (-1..1) do índice escolhido (ou None).
+    medias_indices: dict com as médias dos 4 índices (opcional — alimenta
+                   a tabela do relatório).
+    crs_authid:    CRS do ortomosaico de origem (ex.: "EPSG:31982"); sem ele
+                   usa o CRS da própria camada do mapa.
+    formato:       "png", "jpg" ou "pdf".
     """
     if camada_mapa is None:
         raise ValueError("Nenhum mapa de calor disponível para compor o relatório")
+    try:
+        if not camada_mapa.isValid():
+            raise ValueError(
+                "O raster do mapa de calor está inválido no QGIS — gere o mapa "
+                "de calor novamente antes de exportar o relatório."
+            )
+    except AttributeError:
+        pass
     if not os.path.isdir(pasta_saida):
         os.makedirs(pasta_saida, exist_ok=True)
 
@@ -162,15 +228,25 @@ def gerar_relatorio_vegetacao(
     _adicionar_cabecalho(layout, titulo, subtitulo)
 
     x_mapa, y_mapa, w_mapa, h_mapa = 10, 24, 190, 150
-    mapa = _criar_mapa(layout, [camada_mapa], extent, x_mapa, y_mapa, w_mapa, h_mapa)
+    extent_final = _extensao_valida(extent, camada_mapa)
+    mapa = _criar_mapa(layout, [camada_mapa], extent_final, x_mapa, y_mapa, w_mapa, h_mapa)
     _adicionar_norte(layout, x_mapa + w_mapa - 18, y_mapa + 4)
     _adicionar_escala(layout, mapa, x_mapa + 4, y_mapa + h_mapa + 4)
+
+    # Tabela com as médias dos 4 índices (abaixo do mapa, antes do rodapé)
+    medias = medias_indices if isinstance(medias_indices, dict) else {}
+    if media_indice is not None:
+        medias = dict(medias)
+        medias.setdefault(indice, media_indice)
+    if medias:
+        _tabela_medias(layout, medias, 10, y_mapa + h_mapa + 6, w_mapa)
 
     x_col = 206
     w_col = LARGURA_PAGINA - x_col - 10
 
     linhas = _linhas_carimbo_vegetacao(
-        talhao, raster_nome, data_voo, media_indice, agora
+        talhao, raster_nome, data_voo, media_indice, agora,
+        crs_authid=_crs_da_camada(camada_mapa, crs_authid),
     )
     _adicionar_carimbo(layout, linhas, x_col, 24, w_col)
     yy = 24 + 7 + 6 * len(linhas)
@@ -219,6 +295,7 @@ def gerar_relatorio_comparativo(
     pasta_saida,
     prefixo="relatorio_comparativo",
     formato="png",
+    crs_authid=None,
 ):
     """Gera o relatório comparativo entre dois voos.
 
@@ -252,11 +329,16 @@ def gerar_relatorio_comparativo(
 
     # Dois mapas lado a lado (norte + escala por mapa)
     y_mapa, h_mapa = 24, 118
-    mapa1 = _criar_mapa(layout, [camada_mapa_1], extent, 10, y_mapa, 138, h_mapa)
+    extent_final = _extensao_valida(extent, camada_mapa_1)
+    mapa1 = _criar_mapa(layout, [camada_mapa_1], extent_final, 10, y_mapa, 138, h_mapa)
     _adicionar_norte(layout, 10 + 138 - 16, y_mapa + 3, lado=12)
     _adicionar_escala(layout, mapa1, 12, y_mapa + h_mapa + 3, w=60, h=12)
 
     mapa2 = _criar_mapa(layout, [camada_mapa_2], extent, 154, y_mapa, 138, h_mapa)
+    if crs_authid is None:
+        crs_authid = _crs_da_camada(camada_mapa_1)
+    rot_crs = _rotulo(layout, "CRS: {}".format(crs_authid), 7.5, COR_SUAVE)
+    _posicionar(rot_crs, 10, y_mapa + h_mapa + 21, 138, 4)
     _adicionar_norte(layout, 154 + 138 - 16, y_mapa + 3, lado=12)
     _adicionar_escala(layout, mapa2, 156, y_mapa + h_mapa + 3, w=60, h=12)
 
@@ -320,15 +402,55 @@ def _indice_comparativo():
     return "vari"
 
 
+# Arquivo de saída menor que isto é considerado "em branco" (só fundo e a
+# rosa dos ventos textual cabem em poucos KB; mapa + textos passam disso).
+TAMANHO_MINIMO_BYTES = 20000
+
+
+def _verificar_arquivo_nao_vazio(caminho, formato):
+    """Verificação anti-PDF/imagem-em-branco.
+
+    Um layout que saiu sem conteúdo gera um arquivo minúsculo (só fundo e a
+    rosa dos ventos). Nesse caso o arquivo é removido e um erro claro em
+    português é lançado — em vez de entregar um relatório vazio ao usuário.
+    """
+    try:
+        tamanho = os.path.getsize(caminho)
+    except OSError:
+        tamanho = 0
+    if tamanho >= TAMANHO_MINIMO_BYTES:
+        return
+    try:
+        os.remove(caminho)
+    except OSError:
+        pass
+    raise RuntimeError(
+        "O relatório de vegetação saiu SEM CONTEÚDO (arquivo de {} KB — só o "
+        "fundo e a rosa dos ventos foram renderizados) e foi descartado.\n\n"
+        "Causas mais comuns:\n"
+        "• o raster do mapa de calor foi removido do projeto — gere o mapa de "
+        "calor novamente (botão 'Gerar Mapa de Calor');\n"
+        "• a fonte usada nos rótulos não está instalada — o texto pode ter sido "
+        "exportado como contorno vazio;\n"
+        "• o arquivo {} não pôde ser gravado na pasta escolhida.\n\n"
+        "Tente exportar novamente em PNG; se persistir, reinicie o QGIS e gere "
+        "o mapa de calor de novo.".format(
+            max(1, tamanho // 1024), formato.upper()
+        )
+    )
+
+
 def _exportar(layout, pasta_saida, nome_base, formato):
     """Exporta o layout no formato pedido (PNG, JPG ou PDF)."""
     if formato == "pdf":
         caminho = os.path.join(pasta_saida, "{}.pdf".format(nome_base))
-        if _exportar_pdf(layout, caminho):
+        if _exportar_pdf(layout, caminho) and os.path.exists(caminho):
+            _verificar_arquivo_nao_vazio(caminho, "PDF")
             return [caminho]
         raise RuntimeError("Falha ao exportar o PDF do relatório")
 
     caminho = os.path.join(pasta_saida, "{}.{}".format(nome_base, formato))
-    if _exportar_imagem(layout, caminho):
+    if _exportar_imagem(layout, caminho) and os.path.exists(caminho):
+        _verificar_arquivo_nao_vazio(caminho, formato.upper())
         return [caminho]
     raise RuntimeError("Falha ao exportar a imagem do relatório")

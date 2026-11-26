@@ -147,31 +147,38 @@ class SecaoVegetacao(QtWidgets.QWidget):
         ext = camada.extent()
         return (ext.xMinimum(), ext.yMinimum(), ext.xMaximum(), ext.yMaximum())
 
-    def _raster_indices(self):
-        """Valida e devolve o ortomosaico RGB selecionado (ou None, avisando)."""
+    def _raster_indices(self, silencioso=False):
+        """Valida e devolve o ortomosaico RGB selecionado (ou None, avisando).
+
+        silencioso=True devolve None sem caixas de diálogo (usado quando só
+        queremos o CRS de origem para o carimbo do relatório).
+        """
         layer_id = self.dlg.combo_camadas.currentData()
         if not layer_id:
-            QtWidgets.QMessageBox.warning(
-                self,
-                "Nenhum ortomosaico selecionado",
-                "Selecione o ortomosaico RGB do drone (3 bandas) na seção 1 antes de "
-                "gerar o mapa de calor.",
-            )
+            if not silencioso:
+                QtWidgets.QMessageBox.warning(
+                    self,
+                    "Nenhum ortomosaico selecionado",
+                    "Selecione o ortomosaico RGB do drone (3 bandas) na seção 1 antes de "
+                    "gerar o mapa de calor.",
+                )
             return None
         camada = QgsProject.instance().mapLayer(layer_id)
         if not isinstance(camada, QgsRasterLayer) or not camada.isValid():
-            QtWidgets.QMessageBox.warning(
-                self, "Camada inválida", "A camada raster selecionada é inválida."
-            )
+            if not silencioso:
+                QtWidgets.QMessageBox.warning(
+                    self, "Camada inválida", "A camada raster selecionada é inválida."
+                )
             return None
         bandas = self.dlg._bandas_camada(camada)
         if 0 < bandas < 3:
-            QtWidgets.QMessageBox.warning(
-                self,
-                "Camada inadequada para índices RGB",
-                "A camada selecionada tem apenas {} banda(s) e parece ser um MDE/DEM.\n\n"
-                "Selecione o ortomosaico RGB do drone (3 bandas: R, G, B).".format(bandas),
-            )
+            if not silencioso:
+                QtWidgets.QMessageBox.warning(
+                    self,
+                    "Camada inadequada para índices RGB",
+                    "A camada selecionada tem apenas {} banda(s) e parece ser um MDE/DEM.\n\n"
+                    "Selecione o ortomosaico RGB do drone (3 bandas: R, G, B).".format(bandas),
+                )
             return None
         return camada
 
@@ -408,16 +415,25 @@ class SecaoVegetacao(QtWidgets.QWidget):
         self._set_status("Status: montando o relatório de vegetação...")
         QtWidgets.QApplication.processEvents()
         try:
+            # CRS do ortomosaico de origem (ex.: EPSG:31982) — o mapa de
+            # calor herda o mesmo, mas a origem é a referência do carimbo.
+            raster_origem = self._raster_indices(silencioso=True)
+            crs_authid = None
+            if raster_origem is not None and raster_origem.crs().isValid():
+                crs_authid = raster_origem.crs().authid()
+
             arquivos = gerar_relatorio_vegetacao(
                 camada_mapa=camada,
                 extent=self._extensao_tupla(camada),
                 indice=indice,
                 media_indice=self.medias_indices.get(indice),
+                medias_indices=dict(self.medias_indices),
                 talhao=self.dlg.txt_talha.text().strip(),
                 raster_nome=raster_nome,
                 data_voo=self.dlg.date_voo.date().toString("yyyy-MM-dd"),
                 pasta_saida=pasta,
                 formato=formato,
+                crs_authid=crs_authid,
             )
         except Exception as exc:  # noqa: BLE001 — mensagem ao usuário
             self._set_status("Status: falha ao exportar o relatório de vegetação.")
