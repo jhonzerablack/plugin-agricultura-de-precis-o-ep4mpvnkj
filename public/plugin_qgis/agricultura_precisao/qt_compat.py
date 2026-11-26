@@ -9,7 +9,7 @@ do plugin use as mesmas constantes nas duas versões do QGIS.
 """
 
 from qgis import core as qgis_core
-from qgis.PyQt import QtCore, QtWidgets
+from qgis.PyQt import QtCore, QtGui, QtWidgets
 
 try:  # Qt6: QAction passou a viver em QtGui
     from qgis.PyQt.QtGui import QAction  # noqa: F401
@@ -136,6 +136,78 @@ def criar_item_rampa(valor, cor, rotulo=""):
     if rotulo is None:
         rotulo = ""
     return _QgsColorRampShader.ColorRampItem(float(valor), cor, str(rotulo))
+
+
+# Cor e símbolo: no QGIS 4.x (Qt6/sip atual) QgsLayoutItemShape deixou de ter
+# setFillColor()/setStrokeColor()/setStrokeWidth() — a formatação passou a ser
+# feita pelo símbolo (QgsFillSymbol). No 3.x os dois caminhos funcionam, então
+# centralizamos aqui o caminho comum às duas versões.
+def aplicar_estilo_forma(forma, cor_preenchimento, cor_borda=None, largura_borda_mm=None):
+    """Aplica preenchimento e borda a um QgsLayoutItemShape em 3.x e 4.x.
+
+    No QGIS 4.x não existem mais setFillColor/setStrokeColor/setStrokeWidth no
+    item: o estilo vai num QgsFillSymbol aplicado via setSymbol(). Nas versões
+    antigas usamos os setters diretos, que são mais simples e preservam o
+    comportamento original.
+    """
+    if forma is None:
+        return forma
+    if hasattr(forma, "setFillColor"):  # QGIS 3.x
+        forma.setFillColor(QtGui.QColor(cor_preenchimento))
+        if cor_borda is not None:
+            forma.setStrokeColor(QtGui.QColor(cor_borda))
+        if largura_borda_mm is not None:
+            forma.setStrokeWidth(float(largura_borda_mm))
+        return forma
+
+    # QGIS 4.x: estilo via QgsFillSymbol no item
+    cor = QtGui.QColor(cor_preenchimento)
+    QgsFillSymbol = _obter("QgsFillSymbol")
+    if QgsFillSymbol is None:
+        raise RuntimeError("QgsFillSymbol não disponível nesta versão do QGIS")
+
+    simbolo = None
+    getter = getattr(forma, "symbol", None)
+    if getter is not None:
+        try:  # reutiliza o símbolo existente para não perder outros ajustes
+            simbolo = getter()
+        except Exception:
+            simbolo = None
+    if simbolo is None:
+        simbolo = QgsFillSymbol.createSimple({})
+
+    camadas = []
+    for_camadas = getattr(simbolo, "symbolLayers", None)
+    if for_camadas is not None:
+        try:
+            camadas = list(for_camadas())
+        except Exception:
+            camadas = []
+    if not camadas:
+        # símbolo vazio (ou build sem camadas): cria uma camada de preenchimento
+        QgsSimpleFillSymbolLayer = _obter("QgsSimpleFillSymbolLayer")
+        if QgsSimpleFillSymbolLayer is None:
+            raise RuntimeError("QgsSimpleFillSymbolLayer não disponível nesta versão do QGIS")
+        camada = QgsSimpleFillSymbolLayer(cor)
+        simbolo.appendSymbolLayer(camada)
+        camadas = [camada]
+
+    primeira = camadas[0]
+    primeira.setColor(cor)
+    setter_stroke = getattr(primeira, "setStrokeColor", None)
+    if cor_borda is not None:
+        if setter_stroke is not None:
+            setter_stroke(QtGui.QColor(cor_borda))
+        else:  # símbolos sem contorno separada (raro): aplica no mesmo layer
+            primeira.setColor(QtGui.QColor(cor_borda))
+    setter_largura = getattr(primeira, "setWidth", None)
+    if largura_borda_mm is not None and setter_largura is not None:
+        setter_largura(float(largura_borda_mm))
+
+    setter_simbolo = getattr(forma, "setSymbol", None)
+    if setter_simbolo is not None:
+        setter_simbolo(simbolo)
+    return forma
 
 
 # Escrita de GeoPackage

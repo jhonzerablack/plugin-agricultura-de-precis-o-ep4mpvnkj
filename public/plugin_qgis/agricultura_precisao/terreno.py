@@ -426,7 +426,10 @@ def calcular_drenagem(raster_layer, limiar_ha=0.5, max_dim=1000):
     elif por_ordem:
         resumo = "{:.1f} km de canais mapeados na rede de drenagem do talhão".format(total_km)
     else:
-        resumo = "Nenhum canal identificado — reduza a área mínima de contribuição"
+        resumo = (
+            "Nenhum canal identificado — reduza a área mínima de contribuição "
+            "(ex.: teste 0,10 ha) e verifique se o MDE cobre uma área com relevo"
+        )
 
     return {
         "trechos": trechos,

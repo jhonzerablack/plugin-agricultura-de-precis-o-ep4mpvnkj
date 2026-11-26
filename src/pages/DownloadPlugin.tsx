@@ -166,7 +166,7 @@ export default function DownloadPlugin() {
               </span>
               <span className="flex items-center gap-1.5">
                 <CheckCircle2 className="size-4 text-primary" aria-hidden="true" />
-                Compatível com QGIS 4.2 (v1.1.4)
+                Compatível com QGIS 4.2 (v1.1.5)
               </span>
               <span className="flex items-center gap-1.5">
                 <CheckCircle2 className="size-4 text-primary" aria-hidden="true" />
@@ -208,29 +208,36 @@ export default function DownloadPlugin() {
         </CardContent>
       </Card>
 
-      {/* Novidades da v1.1.4 — compatibilidade QGIS 4.2 e rede resiliente */}
+      {/* Novidades da v1.1.5 — relatórios corrigidos no QGIS 4.2 (Qt6) */}
       <Card className="border-amber-500/30 bg-amber-500/5">
         <CardHeader>
           <CardTitle className="text-lg flex items-center gap-2">
             <ShieldCheck className="size-5 text-amber-600" aria-hidden="true" />
-            Novo na v{VERSAO_PLUGIN}: QGIS 4.2 e sincronização mais robusta
+            Novo na v{VERSAO_PLUGIN}: relatórios corrigidos no QGIS 4.2 (Qt6)
           </CardTitle>
           <CardDescription>
-            Correções de compatibilidade e de rede reportadas por usuários no QGIS 4.2:
+            Correções de compatibilidade reportadas por usuários no QGIS 4.2:
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-2 text-sm text-muted-foreground">
           <p>
-            • <strong className="text-foreground">Corrigido no QGIS 4.2 (Qt6):</strong> a geração de
-            mapas de terreno não falha mais com "QgsRasterShader(): argument 1 has unexpected type"
-            — a estilização dos rasters de declividade agora usa a API compatível com Qt6 e segue
-            funcionando no QGIS 3.x.
+            • <strong className="text-foreground">Corrigido na exportação (v1.1.5):</strong> clicar
+            em "Exportar Relatórios Agora" não falha mais no QGIS 4.2 com "'QgsLayoutItemShape'
+            object has no attribute 'setFillColor'" — a coloração das faixas e do carimbo do
+            relatório agora usa o helper compatível com Qt6 (qt_compat.py) e segue funcionando no
+            QGIS 3.x.
           </p>
           <p>
-            • <strong className="text-foreground">Sincronização com retry:</strong> o envio ao
-            Painel Web tenta 2 vezes, usa timeout de 30 s e respeita o proxy do sistema. Falhas de
-            rede ganham mensagem explicativa (firewall/proxy corporativo) com orientação, em vez do
-            erro SSL cru.
+            • <strong className="text-foreground">Corrigido na v1.1.4:</strong> a geração de mapas
+            de terreno não falha mais com "QgsRasterShader(): argument 1 has unexpected type" — a
+            estilização dos rasters de declividade usa a API compatível com Qt6 e segue funcionando
+            no QGIS 3.x.
+          </p>
+          <p>
+            • <strong className="text-foreground">Sincronização com retry (v1.1.4):</strong> o envio
+            ao Painel Web tenta 2 vezes, usa timeout de 30 s e respeita o proxy do sistema. Falhas
+            de rede ganham mensagem explicativa (firewall/proxy corporativo) com orientação, em vez
+            do erro SSL cru.
           </p>
           <p>
             •{' '}

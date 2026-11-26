@@ -1,4 +1,4 @@
-# Plugin Agricultura de Precisão para QGIS 3.x / 4.x (v1.1.4)
+# Plugin Agricultura de Precisão para QGIS 3.x / 4.x (v1.1.5)
 
 Este plugin tem **dois módulos**:
 
@@ -44,6 +44,14 @@ Este plugin tem **dois módulos**:
 > e mensagens de erro amigáveis que explicam o bloqueio típico de
 > **firewall/proxy corporativo** (ex.: rede Emater) em vez do erro SSL cru. A
 > verificação do certificado SSL nunca é desativada.
+
+> **Novo na v1.1.5**: correção da exportação de relatórios no **QGIS 4.2 (Qt6)** —
+> clicar em **"Exportar Relatórios Agora"** não falha mais com "'QgsLayoutItemShape'
+> object has no attribute 'setFillColor'" (API removida no Qt6). A coloração das
+> faixas, fundos de bloco e amostras da legenda agora é aplicada pelo helper
+> `aplicar_estilo_forma()` em `qt_compat.py` (via `QgsFillSymbol` no 4.x e pelos
+> setters diretos no 3.x), preservando legenda, norte, escala e carimbo de dados
+> idênticos aos das versões anteriores.
 
 ## Módulo 2 — Análise de Terreno (novo na v1.1.0):
 1. **Mapa de Declividade (classes Embrapa)**:

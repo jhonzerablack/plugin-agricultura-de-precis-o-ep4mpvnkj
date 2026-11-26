@@ -45,9 +45,10 @@ from .qt_compat import (
     PAGINA_PAISAGEM,
     UNIDADE_METROS,
     UNIDADE_MM,
+    aplicar_estilo_forma,
 )
 
-VERSAO_PLUGIN = "1.1.4"
+VERSAO_PLUGIN = "1.1.5"
 COR_HEADER = "#2e5d34"  # verde-campo do cabeçalho
 COR_SUAVE = "#5a6b5d"   # cinza-esverdeado dos textos auxiliares
 CREDITOS = "Plugin Agricultura de Precisão v{} · Classes de relevo Embrapa".format(VERSAO_PLUGIN)
@@ -79,12 +80,15 @@ def _rotulo(layout, texto, tamanho_pt, cor="#222222", negrito=False):
 
 
 def _caixa(layout, cor, x, y, w, h, cor_borda="#666666"):
-    """Retângulo decorativo (faixas, fundos de blocos)."""
+    """Retângulo decorativo (faixas, fundos de blocos).
+
+    No QGIS 4.x o QgsLayoutItemShape não tem mais setFillColor/setStrokeColor:
+    a formatação vai pelo helper aplicar_estilo_forma() (símbolo QgsFillSymbol),
+    compatível com 3.x e 4.x.
+    """
     caixa = QgsLayoutItemShape(layout)
     caixa.setShapeType(FORMA_RETANGULO)
-    caixa.setFillColor(QColor(cor))
-    caixa.setStrokeColor(QColor(cor_borda))
-    caixa.setStrokeWidth(0.2)
+    aplicar_estilo_forma(caixa, cor, cor_borda, 0.2)
     _posicionar(caixa, x, y, w, h)
     layout.addLayoutItem(caixa)
     return caixa

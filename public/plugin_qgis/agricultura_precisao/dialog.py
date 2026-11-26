@@ -22,7 +22,7 @@ from .terreno_dialog import PainelTerreno
 from .qt_compat import BOTAO_FECHAR
 from .rede import enviar_json
 
-VERSAO_PLUGIN = "1.1.4"
+VERSAO_PLUGIN = "1.1.5"
 
 # Limiar de segurança: ExG/TGI normalizados ficam sempre em -1..1.
 # Valores acima disso indicam uma versão antiga do plugin calculando na escala bruta.
