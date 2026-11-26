@@ -20,6 +20,7 @@ import {
   Terminal,
   Mountain,
   FileText,
+  Flame,
 } from 'lucide-react'
 import { toast } from 'sonner'
 
@@ -64,7 +65,7 @@ export default function Documentacao() {
       exg: parseFloat(testExg) || 0.6,
       gli: parseFloat(testGli) || 0.35,
       tgi: parseFloat(testTgi) || 0.5,
-      versao_plugin: '1.1.8',
+      versao_plugin: '1.2.0',
       raster_nome: 'simulacao_qgis_rgb.tif',
       detalhes: {
         origem: 'Simulador HTTP da Documentação',
@@ -288,8 +289,7 @@ export default function Documentacao() {
                   <p className="text-xs text-muted-foreground leading-relaxed">
                     Os quatro índices são exibidos na faixa <strong>-1 a +1</strong> — quanto mais
                     alto, mais vigorosa a vegetação; valores próximos de zero indicam solo exposto
-                    ou palhada, e negativos indicam água, sombra ou vegetação morta. Desde a{' '}
-                    <strong>v1.1.2</strong>, ExG e TGI são{' '}
+                    ou palhada, e negativos indicam água, sombra ou vegetação morta. ExG e TGI são{' '}
                     <strong>normalizados min-max sobre a imagem</strong> (antes saíam na escala
                     bruta de níveis digitais, ex.: TGI ~32), e é essa escala que os limiares de
                     alerta do painel usam (0,15 = crítico; 0,30 = atenção).
@@ -332,8 +332,30 @@ export default function Documentacao() {
 
                 <div className="rounded-lg border p-4 space-y-2">
                   <h3 className="font-semibold text-sm flex items-center gap-2">
+                    <Flame className="size-4 text-emerald-600" aria-hidden="true" />
+                    6. Mapa de calor, comparação de voos e relatório de vegetação (v1.2.0)
+                  </h3>
+                  <p className="text-xs text-muted-foreground leading-relaxed">
+                    Ainda na aba <strong>"Índices de Vegetação"</strong>, a seção{' '}
+                    <strong>"4. Mapas de Calor, Comparação de Voos e Relatórios"</strong> reúne três
+                    botões novos. <strong>"Gerar Mapa de Calor do Índice Selecionado"</strong> cria
+                    um raster colorido (vermelho → amarelo → verde) do índice escolhido (VARI, ExG,
+                    GLI ou TGI) sobre o talhão e o adiciona ao projeto.{' '}
+                    <strong>"Comparar Dois Voos (Série Temporal)"</strong> abre um relatório com os
+                    mapas de calor dos dois voos lado a lado e a tabela dos 4 índices nas duas
+                    datas, com a variação (↑ melhora / ↓ piora) — cada cálculo bem-sucedido registra
+                    o voo no histórico local (até 10 voos por sessão); se o QGIS fechar entre voos,
+                    gere o mapa de cada voo de novo antes de comparar.{' '}
+                    <strong>"Exportar Relatório de Vegetação (PDF/PNG)"</strong> grava o "Mapa de
+                    Saúde da Vegetação" do índice escolhido em PDF ou imagem (PNG/JPG), com média do
+                    índice, legenda, escala e carimbo de dados.
+                  </p>
+                </div>
+
+                <div className="rounded-lg border p-4 space-y-2">
+                  <h3 className="font-semibold text-sm flex items-center gap-2">
                     <Cpu className="size-4 text-primary" aria-hidden="true" />
-                    6. Acompanhe alertas e evolução no painel
+                    7. Acompanhe alertas e evolução no painel
                   </h3>
                   <p className="text-xs text-muted-foreground leading-relaxed">
                     No painel, a aba <strong>Alertas</strong> lista os pontos de atenção por índice
@@ -365,7 +387,9 @@ export default function Documentacao() {
                   <li>
                     <strong>Calcular índices:</strong> aba <strong>"Índices de Vegetação"</strong> →
                     selecionar o ortomosaico → mapear bandas 1-2-3 →{' '}
-                    <strong>"Calcular Índices RGB (VARI, ExG, GLI, TGI)"</strong>.
+                    <strong>"Calcular Índices RGB (VARI, ExG, GLI, TGI)"</strong> → seção 4:{' '}
+                    <strong>"Gerar Mapa de Calor"</strong>, <strong>"Comparar Dois Voos"</strong> e{' '}
+                    <strong>"Exportar Relatório de Vegetação"</strong> (PDF/PNG/JPG).
                   </li>
                   <li>
                     <strong>Analisar o terreno:</strong> aba <strong>"Análise de Terreno"</strong> →
@@ -422,7 +446,7 @@ export default function Documentacao() {
                     Passo 1 — Selecione o MDE na aba "Análise de Terreno"
                   </h3>
                   <p className="text-xs text-muted-foreground leading-relaxed">
-                    Instalado o plugin (versão 1.1.8 ou superior), abra-o no QGIS: a janela tem a
+                    Instalado o plugin (versão 1.2.0 ou superior), abra-o no QGIS: a janela tem a
                     aba <strong>"Análise de Terreno"</strong>. No campo{' '}
                     <strong>Raster de elevação (MDE)</strong>, selecione o GeoTIFF do MDE do talhão
                     carregado no projeto — use o botão <strong>"Atualizar Lista de Camadas"</strong>{' '}
@@ -638,7 +662,7 @@ export default function Documentacao() {
   "exg": 0.62,
   "gli": 0.35,
   "tgi": 0.55,
-  "versao_plugin": "1.1.8",
+  "versao_plugin": "1.2.0",
   "raster_nome": "ortomosaico_rgb_dji.tif"
 }`}
                   </pre>
@@ -658,7 +682,7 @@ export default function Documentacao() {
                             exg: 0.62,
                             gli: 0.35,
                             tgi: 0.55,
-                            versao_plugin: '1.1.8',
+                            versao_plugin: '1.2.0',
                             raster_nome: 'ortomosaico_rgb_dji.tif',
                           },
                           null,

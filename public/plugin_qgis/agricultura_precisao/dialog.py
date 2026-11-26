@@ -19,10 +19,11 @@ from qgis.core import QgsProject, QgsRasterLayer, QgsMessageLog, Qgis
 
 from .indices import calcular_estatisticas_rgb
 from .terreno_dialog import PainelTerreno
+from .vegetacao_dialog import SecaoVegetacao
 from .qt_compat import BOTAO_FECHAR
 from .rede import enviar_json
 
-VERSAO_PLUGIN = "1.1.8"
+VERSAO_PLUGIN = "1.2.0"
 
 # Limiar de segurança: ExG/TGI normalizados ficam sempre em -1..1.
 # Valores acima disso indicam uma versão antiga do plugin calculando na escala bruta.
@@ -159,6 +160,10 @@ class AgriculturaPrecisaoDialog(QtWidgets.QDialog):
 
         sync_box.setLayout(sync_layout)
         layout.addWidget(sync_box)
+
+        # Seção 4 — Mapas de Calor, Comparação de Voos e Relatórios (v1.2.0)
+        self.secao_veg = SecaoVegetacao(self)
+        layout.addWidget(self.secao_veg)
 
         # Fechar
         btn_box = QtWidgets.QDialogButtonBox(BOTAO_FECHAR)
@@ -327,6 +332,11 @@ class AgriculturaPrecisaoDialog(QtWidgets.QDialog):
             )
         else:
             QtWidgets.QMessageBox.information(self, "Sucesso", mensagem)
+
+        # ---- Histórico local de voos (alimenta "Comparar Voos" na seção 4) ----
+        secao_veg = getattr(self, "secao_veg", None)
+        if secao_veg is not None:
+            secao_veg.registrar_voo_atual(layer.name())
 
     def atualizar_labels_indices(self):
         if not self.valores_calculados:

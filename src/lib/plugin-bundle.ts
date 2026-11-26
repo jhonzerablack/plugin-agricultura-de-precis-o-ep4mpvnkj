@@ -8,7 +8,7 @@
 // O download busca os arquivos pela URL de mesma origem (/plugin_qgis/…),
 // monta o ZIP (Store) 100% client-side e devolve um Blob.
 
-export const VERSAO_PLUGIN = '1.1.8'
+export const VERSAO_PLUGIN = '1.2.0'
 
 export interface ArquivoPlugin {
   pathInZip: string
@@ -36,6 +36,26 @@ export const ARQUIVOS_PLUGIN: ArquivoPlugin[] = [
   {
     pathInZip: 'agricultura_precisao/terreno_dialog.py',
     url: '/plugin_qgis/agricultura_precisao/terreno_dialog.py',
+  },
+  {
+    pathInZip: 'agricultura_precisao/vegetacao_dialog.py',
+    url: '/plugin_qgis/agricultura_precisao/vegetacao_dialog.py',
+  },
+  {
+    pathInZip: 'agricultura_precisao/mapa_calor.py',
+    url: '/plugin_qgis/agricultura_precisao/mapa_calor.py',
+  },
+  {
+    pathInZip: 'agricultura_precisao/historico.py',
+    url: '/plugin_qgis/agricultura_precisao/historico.py',
+  },
+  {
+    pathInZip: 'agricultura_precisao/relatorio_vegetacao.py',
+    url: '/plugin_qgis/agricultura_precisao/relatorio_vegetacao.py',
+  },
+  {
+    pathInZip: 'agricultura_precisao/relatorio_tabela.py',
+    url: '/plugin_qgis/agricultura_precisao/relatorio_tabela.py',
   },
   {
     pathInZip: 'agricultura_precisao/indices.py',
@@ -176,8 +196,8 @@ export function montarZip(arquivos: { pathInZip: string; bytes: Uint8Array }[]):
 
 /**
  * Busca todos os arquivos reais do plugin e devolve o zip pronto.
- * Garante que os módulos Python do novo recurso Análise de Terreno estejam
- * presentes e não vazios antes de montar o pacote.
+ * Garante que os módulos Python dos recursos Análise de Terreno e Vegetação
+ * (v1.2.0) estejam presentes e não vazios antes de montar o pacote.
  */
 export async function generateClientSidePluginZip(): Promise<Blob> {
   const obrigatorios = [
@@ -185,6 +205,11 @@ export async function generateClientSidePluginZip(): Promise<Blob> {
     'agricultura_precisao/camadas_resultado.py',
     'agricultura_precisao/relatorio_mapa.py',
     'agricultura_precisao/terreno_dialog.py',
+    'agricultura_precisao/vegetacao_dialog.py',
+    'agricultura_precisao/mapa_calor.py',
+    'agricultura_precisao/historico.py',
+    'agricultura_precisao/relatorio_vegetacao.py',
+    'agricultura_precisao/relatorio_tabela.py',
     'agricultura_precisao/metadata.txt',
   ]
 

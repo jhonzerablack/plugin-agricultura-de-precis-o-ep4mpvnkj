@@ -13,6 +13,9 @@ import {
   ArrowRight,
   Mountain,
   Loader2,
+  Flame,
+  GitCompare,
+  FileText,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { Link } from 'react-router-dom'
@@ -90,6 +93,26 @@ export default function DownloadPlugin() {
       desc: 'Aba "Análise de Terreno": seleção do MDE, geração das camadas e do relatório',
     },
     {
+      nome: 'vegetacao_dialog.py',
+      desc: 'Seção 4 da aba Índices: mapa de calor, comparação de voos e relatórios (v1.2.0)',
+    },
+    {
+      nome: 'mapa_calor.py',
+      desc: 'Mapa de calor dos índices (raster verde-amarelo-vermelho por talhão)',
+    },
+    {
+      nome: 'historico.py',
+      desc: 'Histórico local de voos (talha + data + índices) para a comparação',
+    },
+    {
+      nome: 'relatorio_vegetacao.py',
+      desc: 'Relatório de vegetação e comparativo de voos em PDF/PNG/JPG',
+    },
+    {
+      nome: 'relatorio_tabela.py',
+      desc: 'Tabela comparativa de índices entre dois voos com variação',
+    },
+    {
       nome: 'indices.py',
       desc: 'Algoritmos NumPy de cálculo dos índices VARI, ExG, GLI e TGI (normalizados de -1 a 1)',
     },
@@ -126,10 +149,13 @@ export default function DownloadPlugin() {
         </h1>
         <p className="text-sm text-muted-foreground mt-1 max-w-3xl">
           Baixe o pacote oficial instalável manualmente no QGIS. O plugin processa ortomosaicos RGB
-          de drones (índices VARI, ExG, GLI e TGI — normalizados de -1 a 1) e agora também gera a
-          Análise de Terreno a partir do MDE: declividade nas classes Embrapa, rede de drenagem
-          D8/Strahler, comportamento de terraços e relatório de mapa com cabeçalho, legenda, norte e
-          escala.
+          de drones (índices VARI, ExG, GLI e TGI — normalizados de -1 a 1), gera{' '}
+          <strong className="text-foreground">mapa de calor dos índices</strong>,{' '}
+          <strong className="text-foreground">comparação entre dois voos</strong> e{' '}
+          <strong className="text-foreground">relatório de vegetação em PDF/PNG/JPG</strong> (v
+          {VERSAO_PLUGIN}), e também a Análise de Terreno a partir do MDE: declividade nas classes
+          Embrapa, rede de drenagem D8/Strahler, comportamento de terraços e relatório de mapa com
+          cabeçalho, legenda, norte e escala.
         </p>
       </div>
 
@@ -205,6 +231,46 @@ export default function DownloadPlugin() {
                   : 'Tamanho indisponível no momento'}
             </span>
           </div>
+        </CardContent>
+      </Card>
+
+      {/* Novidades da v1.2.0 — mapa de calor, comparação de voos e relatório de vegetação */}
+      <Card className="border-emerald-600/30 bg-emerald-600/5">
+        <CardHeader>
+          <CardTitle className="text-lg flex items-center gap-2">
+            <Flame className="size-5 text-emerald-600" aria-hidden="true" />
+            Novo na v{VERSAO_PLUGIN}: mapa de calor, comparação de voos e relatório de vegetação
+          </CardTitle>
+          <CardDescription>
+            A aba Índices de Vegetação ganhou a seção "4. Mapas de Calor, Comparação de Voos e
+            Relatórios", com três botões novos:
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-2 text-sm text-muted-foreground">
+          <p>
+            • <Flame className="mr-1 inline size-4 text-emerald-600" aria-hidden="true" />
+            <strong className="text-foreground">
+              Gerar Mapa de Calor do Índice Selecionado:
+            </strong>{' '}
+            raster colorido (vermelho → amarelo → verde) do índice escolhido (VARI, ExG, GLI e/ou
+            TGI) sobre o talhão, gravado em subpasta de execução própria e adicionado ao projeto.
+          </p>
+          <p>
+            • <GitCompare className="mr-1 inline size-4 text-emerald-600" aria-hidden="true" />
+            <strong className="text-foreground">Comparar Dois Voos (Série Temporal):</strong>{' '}
+            relatório comparativo entre dois voos do histórico local (registrado a cada cálculo
+            bem-sucedido, até 10 voos): dois mapas de calor lado a lado + tabela com os 4 índices
+            nas duas datas e a variação (↑ melhora / ↓ piora). Os mapas ficam guardados na sessão —
+            se o QGIS fechar entre voos, gere o mapa de cada voo novamente antes de comparar.
+          </p>
+          <p>
+            • <FileText className="mr-1 inline size-4 text-emerald-600" aria-hidden="true" />
+            <strong className="text-foreground">
+              Exportar Relatório de Vegetação (PDF/PNG):
+            </strong>{' '}
+            PDF ou imagem (PNG/JPG) do "Mapa de Saúde da Vegetação" do índice escolhido, com média
+            do índice, legenda, barra de escala e carimbo de dados.
+          </p>
         </CardContent>
       </Card>
 

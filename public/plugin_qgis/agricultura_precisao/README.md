@@ -1,4 +1,4 @@
-# Plugin Agricultura de Precisão para QGIS 3.x / 4.x (v1.1.8)
+# Plugin Agricultura de Precisão para QGIS 3.x / 4.x (v1.2.0)
 
 Este plugin tem **dois módulos**:
 
@@ -8,6 +8,24 @@ Este plugin tem **dois módulos**:
 ---
 
 ## Módulo 1 — Índices de Vegetação Calculados:
+
+> **Novo na v1.2.0**: a aba **Índices de Vegetação** ganhou a seção
+> **"4. Mapas de Calor, Comparação de Voos e Relatórios"**, com três botões novos:
+> 1. **Gerar Mapa de Calor do Índice Selecionado** — raster colorido
+>    (vermelho → amarelo → verde) do índice escolhido (VARI, ExG, GLI e/ou TGI)
+>    sobre o talhão, gravado em subpasta de execução própria e adicionado ao
+>    projeto; a média de cada índice alimenta o relatório;
+> 2. **Comparar Dois Voos (Série Temporal)** — relatório comparativo entre dois
+>    voos do **histórico local** (gravado a cada cálculo bem-sucedido, até 10
+>    voos): dois mapas de calor lado a lado + tabela com os 4 índices nas duas
+>    datas e a variação (↑ melhora / ↓ piora);
+> 3. **Exportar Relatório de Vegetação (PDF/PNG)** — PDF ou imagem (PNG/JPG) do
+>    "Mapa de Saúde da Vegetação" do índice escolhido, com legenda, escala e
+>    carimbo de dados.
+> A comparação entre voos usa os mapas de calor guardados **na sessão** (enquanto
+> o QGIS estiver aberto): se o QGIS for fechado entre voos, gere o mapa de calor
+> de cada voo novamente antes de comparar — o plugin avisa quando faltar mapa.
+
 1. **VARI (Visible Atmospherically Resistant Index)**:
    - Fórmula: `(G - R) / (G + R - B)`
    - Indicado para estimar a fração de cobertura vegetal verde mitigando efeitos atmosféricos.

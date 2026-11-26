@@ -2,11 +2,11 @@
 name=Agricultura de Precisão
 qgisMinimumVersion=3.10
 qgisMaximumVersion=4.99
-description=Índices de vegetação RGB (VARI, ExG, GLI, TGI) e Análise de Terreno a partir do MDE: declividade Embrapa, drenagem Strahler, terraços e relatórios PNG/JPG.
-version=1.1.8
+description=Índices de vegetação RGB (VARI, ExG, GLI, TGI) com mapa de calor, comparação entre voos e relatórios de vegetação; Análise de Terreno a partir do MDE: declividade Embrapa, drenagem Strahler, terraços e relatórios PNG/JPG.
+version=1.2.0
 author=Jhonata Mendes Alves
 email=contato@agriculturadeprecisao.com.br
-about=Plugin para QGIS 3.x com dois módulos: (1) Índices de Vegetação — processa ortomosaicos de drones RGB e calcula VARI, ExG, GLI e TGI, com sincronização direta com o Painel Web; (2) Análise de Terreno — a partir do MDE (modelo digital de elevação), gera mapas de declividade nas classes de relevo Embrapa, rede de drenagem por direção D8 com ordem Strahler e comportamento hídrico dos terraços (água retida x transbordada), adicionando camadas estilizadas ao projeto e exportando relatórios profissionais em PNG/JPG com legenda, rosa dos ventos, barra de escala, carimbo de dados e rodapé.
+about=Plugin para QGIS 3.x/4.x com dois módulos: (1) Índices de Vegetação — processa ortomosaicos de drones RGB e calcula VARI, ExG, GLI e TGI, com mapa de calor colorido dos índices (raster verde-amarelo-vermelho), comparação de dois voos do histórico local em série temporal (dois mapas lado a lado + variação por índice), relatório de vegetação em PDF/PNG/JPG e sincronização direta com o Painel Web; (2) Análise de Terreno — a partir do MDE (modelo digital de elevação), gera mapas de declividade nas classes de relevo Embrapa, rede de drenagem por direção D8 com ordem Strahler e comportamento hídrico dos terraços (água retida x transbordada), adicionando camadas estilizadas ao projeto e exportando relatórios profissionais em PNG/JPG com legenda, rosa dos ventos, barra de escala, carimbo de dados e rodapé.
 tracker=https://github.com/agricultura-de-precisao/plugin-qgis/issues
 repository=https://github.com/agricultura-de-precisao/plugin-qgis
 tags=agricultura,drone,rgb,vari,exg,gli,tgi,vegetacao,mde,declividade,drenagem,terrenos,terraceamento,sensoriamento remoto,indices,relatorio
