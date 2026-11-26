@@ -1,4 +1,4 @@
-# Plugin Agricultura de Precisão para QGIS 3.x / 4.x (v1.1.2)
+# Plugin Agricultura de Precisão para QGIS 3.x / 4.x (v1.1.3)
 
 Este plugin tem **dois módulos**:
 
@@ -26,6 +26,14 @@ Este plugin tem **dois módulos**:
 > min-max sobre a imagem** (min→-1, max→+1), pois seus valores brutos ficam na
 > escala de níveis digitais do raster (ex.: TGI ~32). É essa escala normalizada
 > que o Painel Web usa nos limiares de alerta (0,15 crítico / 0,30 atenção).
+
+> **Novo na v1.1.3**: a aba **Índices de Vegetação** valida a camada antes de
+> calcular — rasters com menos de 3 bandas (ex.: MDE/DEM de 1 banda cinza) são
+> recusados com um aviso pedindo o ortomosaico RGB; na lista de camadas, os
+> ortomosaicos RGB aparecem primeiro e os MDEs ficam marcados como "não usar p/
+> índices RGB" (sem ser removidos, pois a aba Análise de Terreno precisa deles);
+> e "0 pixels válidos analisados" passou a ser tratado como **falha**, não como
+> sucesso.
 
 ## Módulo 2 — Análise de Terreno (novo na v1.1.0):
 1. **Mapa de Declividade (classes Embrapa)**:

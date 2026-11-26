@@ -89,7 +89,10 @@ export default function DownloadPlugin() {
       nome: 'terreno_dialog.py',
       desc: 'Aba "Análise de Terreno": seleção do MDE, geração das camadas e do relatório',
     },
-    { nome: 'indices.py', desc: 'Algoritmos NumPy de cálculo dos índices VARI, ExG, GLI e TGI' },
+    {
+      nome: 'indices.py',
+      desc: 'Algoritmos NumPy de cálculo dos índices VARI, ExG, GLI e TGI (normalizados de -1 a 1)',
+    },
     {
       nome: 'terreno.py',
       desc: 'Núcleo da análise: declividade Embrapa, drenagem D8/Strahler e terraços',
@@ -159,6 +162,10 @@ export default function DownloadPlugin() {
               </span>
               <span className="flex items-center gap-1.5">
                 <CheckCircle2 className="size-4 text-primary" aria-hidden="true" />
+                Recusa MDE/DEM na aba de índices (v1.1.3)
+              </span>
+              <span className="flex items-center gap-1.5">
+                <CheckCircle2 className="size-4 text-primary" aria-hidden="true" />
                 Análise de Terreno (MDE)
               </span>
               <span className="flex items-center gap-1.5">
@@ -193,7 +200,39 @@ export default function DownloadPlugin() {
         </CardContent>
       </Card>
 
-      {/* Novo recurso — Análise de Terreno */}
+      {/* Novidades da v1.1.3 — proteção contra camada inadequada */}
+      <Card className="border-amber-500/30 bg-amber-500/5">
+        <CardHeader>
+          <CardTitle className="text-lg flex items-center gap-2">
+            <ShieldCheck className="size-5 text-amber-600" aria-hidden="true" />
+            Novo na v{VERSAO_PLUGIN}: proteção contra a camada errada
+          </CardTitle>
+          <CardDescription>
+            Na aba "Índices de Vegetação", o plugin agora ajuda a não escolher o MDE por engano:
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-2 text-sm text-muted-foreground">
+          <p>
+            • <strong className="text-foreground">Camada validada antes de calcular:</strong> se o
+            raster selecionado tiver menos de 3 bandas (ex.: um MDE/DEM de 1 banda cinza), o plugin{' '}
+            <strong className="text-foreground">recusa o cálculo</strong> e pede o ortomosaico RGB
+            do drone (3 bandas: R, G, B).
+          </p>
+          <p>
+            • <strong className="text-foreground">Ortomosaicos primeiro na lista:</strong> no
+            ComboBox de camadas, os rasters RGB aparecem no topo e os demais ficam marcados como
+            "não usar p/ índices RGB" — sem deixar de aparecer, porque a aba Análise de Terreno
+            precisa do MDE.
+          </p>
+          <p>
+            • <strong className="text-foreground">"0 pixels válidos" é falha:</strong> se nenhum
+            pixel válido for analisado, o plugin mostra um aviso de erro com orientação, em vez de
+            um diálogo de sucesso enganoso.
+          </p>
+        </CardContent>
+      </Card>
+
+      {/* Recurso — Análise de Terreno */}
       <Card className="border-emerald-600/30 bg-emerald-600/5">
         <CardHeader>
           <CardTitle className="text-lg flex items-center gap-2">

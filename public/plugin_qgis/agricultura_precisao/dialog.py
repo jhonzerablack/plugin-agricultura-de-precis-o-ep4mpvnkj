@@ -1,7 +1,12 @@
 # -*- coding: utf-8 -*-
 """
-Interface de diálogo principal do Plugin de Agricultura de Precisão para QGIS 3.x.
+Interface de diálogo principal do Plugin de Agricultura de Precisão para QGIS 3.x / 4.x.
 Totalmente em Português (Brasil).
+
+Desde a v1.1.3, a aba Índices de Vegetação valida a camada selecionada antes de
+calcular: rasters com menos de 3 bandas (ex.: MDE/DEM de 1 banda cinza) são
+recusados com um aviso amigável, e "0 pixels válidos" é tratado como falha —
+nunca como sucesso.
 """
 
 import os
@@ -16,6 +21,13 @@ from qgis.core import QgsProject, QgsRasterLayer, QgsMessageLog, Qgis
 from .indices import calcular_estatisticas_rgb
 from .terreno_dialog import PainelTerreno
 from .qt_compat import BOTAO_FECHAR
+
+VERSAO_PLUGIN = "1.1.3"
+
+# Limiar de segurança: ExG/TGI normalizados ficam sempre em -1..1.
+# Valores acima disso indicam uma versão antiga do plugin calculando na escala bruta.
+LIMIAR_VALOR_BRUTO = 5.0
+
 
 class AgriculturaPrecisaoDialog(QtWidgets.QDialog):
     def __init__(self, iface, parent=None):
@@ -156,18 +168,60 @@ class AgriculturaPrecisaoDialog(QtWidgets.QDialog):
         self.valores_calculados = None
         return pagina
 
+    # ------------------------------------------------------------------
+    # Seleção e validação de camadas
+    # ------------------------------------------------------------------
+    def _bandas_camada(self, camada):
+        """Devolve o número de bandas do raster (0 se não for possível saber)."""
+        try:
+            provider = camada.dataProvider()
+            if provider is not None:
+                return int(provider.bandCount())
+        except Exception:
+            pass
+        return 0
+
     def popular_camadas_raster(self):
+        """
+        Popula o ComboBox com TODOS os rasters do projeto (a aba de Análise de
+        Terreno precisa do MDE), mas ordena primeiro os rasters com 3+ bandas
+        (ortomosaicos RGB) e marca com um sufixo os que não servem para índices.
+        """
         self.combo_camadas.clear()
         project = QgsProject.instance()
         camadas = project.mapLayers().values()
-        rasters_encontrados = False
-        for c in camadas:
-            if isinstance(c, QgsRasterLayer):
-                self.combo_camadas.addItem(c.name(), c.id())
-                rasters_encontrados = True
 
-        if not rasters_encontrados:
-            self.combo_camadas.addItem("Nenhum ortomosaico raster aberto", "")
+        rgb = []      # rasters com 3+ bandas (ortomosaicos)
+        nao_rgb = []  # rasters com 1-2 bandas (MDE/DEM, máscaras etc.)
+        for c in camadas:
+            if isinstance(c, QgsRasterLayer) and c.isValid():
+                bandas = self._bandas_camada(c)
+                if bandas >= 3:
+                    rgb.append(c)
+                else:
+                    nao_rgb.append(c)
+
+        if not rgb and not nao_rgb:
+            self.combo_camadas.addItem("Nenhum raster aberto no projeto", "")
+            return
+
+        # Ortomosaicos RGB primeiro (seleção padrão segura)
+        for c in rgb:
+            self.combo_camadas.addItem(c.name(), c.id())
+
+        # Depois os demais, com aviso no rótulo — mas SEM remover da lista
+        for c in nao_rgb:
+            bandas = self._bandas_camada(c)
+            rotulo = "{}  ({} banda(s) — não usar p/ índices RGB)".format(
+                c.name(), bandas if bandas > 0 else "?"
+            )
+            self.combo_camadas.addItem(rotulo, c.id())
+
+        if rgb:
+            # Garante que o item selecionado seja um ortomosaico RGB
+            indice_rgb = self.combo_camadas.findData(rgb[0].id())
+            if indice_rgb >= 0:
+                self.combo_camadas.setCurrentIndex(indice_rgb)
 
     def executar_calculo(self):
         layer_id = self.combo_camadas.currentData()
@@ -195,21 +249,84 @@ class AgriculturaPrecisaoDialog(QtWidgets.QDialog):
             QtWidgets.QMessageBox.warning(self, "Aviso", "A camada raster selecionada é inválida.")
             return
 
+        # ---- Validação: a camada precisa ter 3 bandas (R, G, B) ----
+        bandas = self._bandas_camada(layer)
+        if 0 < bandas < 3:
+            QtWidgets.QMessageBox.warning(
+                self,
+                "Camada inadequada para índices RGB",
+                "A camada selecionada tem apenas {} banda(s) e parece ser um MDE/DEM.\n\n"
+                "Selecione o ortomosaico RGB do drone (3 bandas: R, G, B) para calcular os índices "
+                "de vegetação. Use a aba 'Análise de Terreno' para processar o MDE.".format(bandas)
+            )
+            self.lbl_status.setText("Status: camada inadequada — selecione o ortomosaico RGB (3 bandas).")
+            return
+
         r_band = self.spin_r.value()
         g_band = self.spin_g.value()
         b_band = self.spin_b.value()
 
+        if max(r_band, g_band, b_band) > bandas:
+            QtWidgets.QMessageBox.warning(
+                self,
+                "Mapeamento de Bandas inválido",
+                "A camada '{}' tem {} banda(s), mas o mapeamento usa a banda {}.\n\n"
+                "Ajuste o mapeamento de bandas (R, G, B) para bandas existentes.".format(
+                    layer.name(), bandas, max(r_band, g_band, b_band)
+                )
+            )
+            return
+
         try:
             self.valores_calculados = calcular_estatisticas_rgb(layer, r_band, g_band, b_band)
-            self.atualizar_labels_indices()
-            QtWidgets.QMessageBox.information(
-                self,
-                "Sucesso",
-                f"Índices calculados com sucesso sobre a camada {layer.name()}!\n"
-                f"Pixels válidos analisados: {self.valores_calculados.get('total_pixels_amostrados', 0)}"
-            )
         except Exception as e:
+            self.valores_calculados = None
             QtWidgets.QMessageBox.critical(self, "Erro no Cálculo", f"Não foi possível calcular os índices: {str(e)}")
+            return
+
+        pixels = int(self.valores_calculados.get("total_pixels_amostrados", 0) or 0)
+        if pixels == 0:
+            # ---- "0 pixels válidos" é FALHA, nunca sucesso ----
+            self.valores_calculados = None
+            self.lbl_status.setText("Status: falha — nenhum pixel válido analisado.")
+            QtWidgets.QMessageBox.warning(
+                self,
+                "Nenhum pixel válido analisado",
+                "Nenhum pixel válido foi analisado na camada '{}'.\n\n"
+                "Verifique se a camada é o ortomosaico RGB do drone e se a área possui dados "
+                "(pixels não nulos). O MDE/DEM deve ser processado na aba 'Análise de Terreno'.".format(
+                    layer.name()
+                )
+            )
+            return
+
+        # ---- Guarda de escala: valores brutos (ex.: TGI ~16 na v1.1.1) nunca
+        #      devem ser exibidos — a partir da v1.1.2 ExG/TGI saem em -1..1 ----
+        avisos_escala = []
+        for indice, rotulo in (("exg", "ExG"), ("tgi", "TGI")):
+            valor = abs(float(self.valores_calculados.get(indice, 0.0) or 0.0))
+            if valor > LIMIAR_VALOR_BRUTO:
+                avisos_escala.append(
+                    "{} apresentou valor fora da faixa normalizada -1..1 ({}). "
+                    "Isso indica uma versão antiga do plugin — atualize o plugin no Painel Web.".format(
+                        rotulo, valor
+                    )
+                )
+
+        self.atualizar_labels_indices()
+
+        mensagem = (
+            f"Índices calculados com sucesso sobre a camada {layer.name()}!\n"
+            f"Pixels válidos analisados: {pixels}"
+        )
+        if avisos_escala:
+            QtWidgets.QMessageBox.warning(
+                self,
+                "Valores fora da escala normalizada",
+                mensagem + "\n\n" + "\n".join(avisos_escala)
+            )
+        else:
+            QtWidgets.QMessageBox.information(self, "Sucesso", mensagem)
 
     def atualizar_labels_indices(self):
         if not self.valores_calculados:
@@ -237,7 +354,7 @@ class AgriculturaPrecisaoDialog(QtWidgets.QDialog):
         email = self.txt_email.text().strip()
 
         nome_raster = self.combo_camadas.currentText()
-        if nome_raster == "Nenhum ortomosaico raster aberto":
+        if nome_raster == "Nenhum raster aberto no projeto":
             nome_raster = "ortomosaico_rgb_drone.tif"
 
         payload = {
@@ -248,7 +365,7 @@ class AgriculturaPrecisaoDialog(QtWidgets.QDialog):
             "exg": self.valores_calculados.get("exg", 0.0),
             "gli": self.valores_calculados.get("gli", 0.0),
             "tgi": self.valores_calculados.get("tgi", 0.0),
-            "versao_plugin": "1.1.2",
+            "versao_plugin": VERSAO_PLUGIN,
             "raster_nome": nome_raster,
             "detalhes": {
                 "pixels_analisados": self.valores_calculados.get("total_pixels_amostrados", 0),
@@ -267,7 +384,7 @@ class AgriculturaPrecisaoDialog(QtWidgets.QDialog):
                 data=req_data,
                 headers={
                     "Content-Type": "application/json",
-                    "User-Agent": "QGIS-Plugin-AgriculturaPrecisao/1.1.2"
+                    "User-Agent": "QGIS-Plugin-AgriculturaPrecisao/{}".format(VERSAO_PLUGIN)
                 },
                 method="POST"
             )
