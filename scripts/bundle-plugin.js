@@ -1,5 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 // Tabela e cálculo de CRC32 padrão
 const CRC_TABLE = new Uint32Array(256)
@@ -20,7 +21,8 @@ function crc32(buf) {
   return (crc ^ 0xffffffff) >>> 0
 }
 
-// Utilitário para criar um arquivo ZIP padrão ZIP32/Store sem dependências externas
+// Utilitário para criar um arquivo ZIP padrão ZIP32/Store sem dependências externas.
+// Funciona em Node (Buffer) e pode ser reutilizado por plugins do Vite no build.
 export function createZipArchive(files) {
   const localFileHeaders = []
   const centralDirHeaders = []
@@ -118,20 +120,34 @@ const pluginFiles = [
   'public/plugin_qgis/agricultura_precisao/icon.svg',
 ]
 
-const filesToZip = []
-for (const relPath of pluginFiles) {
-  if (fs.existsSync(relPath)) {
-    const content = fs.readFileSync(relPath)
-    const baseName = path.basename(relPath)
-    filesToZip.push({
-      pathInZip: `agricultura_precisao/${baseName}`,
-      content,
-    })
+// Executa o empacotamento standalone APENAS quando chamado direto pela CLI
+// (`node scripts/bundle-plugin.js`); quando importado por outro módulo, apenas
+// exporta createZipArchive.
+function isExecutadoDireto() {
+  try {
+    if (!process.argv[1]) return false
+    return fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)
+  } catch {
+    return false
   }
 }
 
-const zipBuffer = createZipArchive(filesToZip)
-fs.writeFileSync('public/agricultura_precisao_qgis.zip', zipBuffer)
-console.log(
-  `ZIP criado com sucesso em public/agricultura_precisao_qgis.zip (${zipBuffer.length} bytes, ${filesToZip.length} arquivos)`,
-)
+if (isExecutadoDireto()) {
+  const filesToZip = []
+  for (const relPath of pluginFiles) {
+    if (fs.existsSync(relPath)) {
+      const content = fs.readFileSync(relPath)
+      const baseName = path.basename(relPath)
+      filesToZip.push({
+        pathInZip: `agricultura_precisao/${baseName}`,
+        content,
+      })
+    }
+  }
+
+  const zipBuffer = createZipArchive(filesToZip)
+  fs.writeFileSync('public/agricultura_precisao_qgis.zip', zipBuffer)
+  console.log(
+    `ZIP criado com sucesso em public/agricultura_precisao_qgis.zip (${zipBuffer.length} bytes, ${filesToZip.length} arquivos)`,
+  )
+}

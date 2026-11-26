@@ -18,6 +18,8 @@ import {
   HelpCircle,
   Code,
   Terminal,
+  Mountain,
+  FileText,
 } from 'lucide-react'
 import { toast } from 'sonner'
 
@@ -117,11 +119,12 @@ export default function Documentacao() {
 
       {/* Tabs com tópicos da Documentação */}
       <Tabs defaultValue="instalacao" className="w-full space-y-6">
-        <TabsList className="grid w-full grid-cols-2 md:grid-cols-4">
+        <TabsList className="grid w-full grid-cols-2 md:grid-cols-5">
           <TabsTrigger value="instalacao">1. Instalação no QGIS</TabsTrigger>
           <TabsTrigger value="uso">2. Como Usar o Plugin</TabsTrigger>
-          <TabsTrigger value="indices">3. Teoria dos Índices</TabsTrigger>
-          <TabsTrigger value="integracao">4. Integração HTTP (API)</TabsTrigger>
+          <TabsTrigger value="terreno">3. Análise de Terreno</TabsTrigger>
+          <TabsTrigger value="indices">4. Teoria dos Índices</TabsTrigger>
+          <TabsTrigger value="integracao">5. Integração HTTP (API)</TabsTrigger>
         </TabsList>
 
         {/* 1. INSTALAÇÃO NO QGIS */}
@@ -293,7 +296,109 @@ export default function Documentacao() {
           </Card>
         </TabsContent>
 
-        {/* 3. TEORIA DOS ÍNDICES */}
+        {/* 3. ANÁLISE DE TERRENO */}
+        <TabsContent value="terreno" className="space-y-6">
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-lg flex items-center gap-2">
+                <Mountain className="size-5 text-emerald-600" aria-hidden="true" />
+                <h2>Como Usar a Análise de Terreno (MDE → declividade, drenagem e terraços)</h2>
+              </CardTitle>
+              <CardDescription>
+                Novo recurso do plugin v1.1.0: gera mapas de declividade (classes Embrapa), rede de
+                drenagem (D8/Strahler) e comportamento de terraços, com relatório de mapa em A4
+                paisagem exportável em PNG ou JPG.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-6 text-sm">
+              <div className="rounded-lg bg-emerald-600/5 p-4 border border-emerald-600/20 space-y-1">
+                <p className="font-semibold text-foreground text-sm">
+                  O que você precisa antes de começar: um MDE do talhão
+                </p>
+                <p className="text-xs text-muted-foreground leading-relaxed">
+                  A Análise de Terreno parte de um <strong>MDE (Modelo Digital de Elevação)</strong>{' '}
+                  — um raster em que o valor de cada pixel é a altitude do terreno. Você não precisa
+                  de sensor especial: o MDE é gerado por fotogrametria a partir das mesmas fotos do
+                  drone, em programas como <strong>WebODM</strong> (gratuito) ou{' '}
+                  <strong>Agisoft Metashape</strong> (etapa "Digital Elevation Model"). Exporte o
+                  MDE como <strong>GeoTIFF</strong> e guarde-o junto do ortomosaico RGB.
+                </p>
+              </div>
+
+              <div className="space-y-4">
+                <div className="rounded-lg border p-4 space-y-2">
+                  <h3 className="font-semibold text-sm flex items-center gap-2">
+                    <Layers className="size-4 text-primary" aria-hidden="true" />
+                    Passo 1 — Selecione o MDE na aba "Análise de Terreno"
+                  </h3>
+                  <p className="text-xs text-muted-foreground leading-relaxed">
+                    Instalada a versão 1.1.0 do plugin, abra-o no QGIS: a janela agora tem a aba{' '}
+                    <strong>"Análise de Terreno"</strong>. No campo{' '}
+                    <strong>Raster de elevação (MDE)</strong>, selecione o GeoTIFF do MDE do talhão
+                    carregado no projeto.
+                  </p>
+                </div>
+
+                <div className="rounded-lg border p-4 space-y-2">
+                  <h3 className="font-semibold text-sm flex items-center gap-2">
+                    <Cpu className="size-4 text-primary" aria-hidden="true" />
+                    Passo 2 — Gere as camadas de declividade, drenagem e terraços
+                  </h3>
+                  <p className="text-xs text-muted-foreground leading-relaxed">
+                    Clique em <strong>"Gerar Análise de Terreno"</strong>. O plugin calcula, em
+                    segundos: a <strong>declividade</strong> classificada nas cinco classes Embrapa
+                    (plano, suave ondulado, ondulado, forte ondulado e montanhoso, com percentual de
+                    área de cada classe); a <strong>rede de drenagem</strong> pelo método D8 com
+                    hierarquia de Strahler (córregos por ordem, com cor e espessura crescentes,
+                    incluindo nascentes); e o <strong>comportamento dos terraços</strong>, indicando
+                    onde a água fica retida e onde transborda. As três camadas entram estilizadas no
+                    projeto do QGIS.
+                  </p>
+                </div>
+
+                <div className="rounded-lg border p-4 space-y-2">
+                  <h3 className="font-semibold text-sm flex items-center gap-2">
+                    <FileText className="size-4 text-primary" aria-hidden="true" />
+                    Passo 3 — Exporte o relatório em PNG ou JPG
+                  </h3>
+                  <p className="text-xs text-muted-foreground leading-relaxed">
+                    Com as camadas geradas, clique em <strong>"Exportar Relatório de Mapa"</strong>.
+                    O plugin monta automaticamente um <strong>relatório A4 paisagem</strong> por
+                    tema (declividade, drenagem e terraços), com cabeçalho (título e nome do
+                    talhão), legenda com os percentuais, rosa dos ventos, barra de escala, carimbo
+                    de dados e rodapé. Escolha o formato <strong>PNG</strong> ou{' '}
+                    <strong>JPG</strong> e a pasta de destino — os arquivos ficam prontos para
+                    impressão ou envio.
+                  </p>
+                </div>
+              </div>
+
+              <div className="rounded-lg bg-muted/60 p-4 space-y-2 border">
+                <div className="flex items-center gap-2 font-semibold text-xs text-foreground">
+                  <HelpCircle className="size-4 text-primary" aria-hidden="true" />
+                  <span>Como interpretar o relatório:</span>
+                </div>
+                <ul className="list-disc list-inside text-xs text-muted-foreground leading-relaxed space-y-1">
+                  <li>
+                    <strong>Declividade:</strong> áreas "forte ondulado" e "montanhoso" pedem
+                    terraços ou cultivo em nível; "plano" e "suave ondulado" permitem operação
+                    mecanizada normal.
+                  </li>
+                  <li>
+                    <strong>Drenagem:</strong> canais de ordem Strahler alta concentram o escoamento
+                    — pontos de atenção para erosão e para dimensionamento de terraços.
+                  </li>
+                  <li>
+                    <strong>Terraços:</strong> onde o relatório indica "água transbordada", o
+                    terraço está subdimensionado para a chuva da região.
+                  </li>
+                </ul>
+              </div>
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        {/* 5. TEORIA DOS ÍNDICES */}
         <TabsContent value="indices" className="space-y-6">
           <Card>
             <CardHeader>
@@ -373,7 +478,7 @@ export default function Documentacao() {
           </Card>
         </TabsContent>
 
-        {/* 4. INTEGRAÇÃO HTTP (API) E SIMULADOR */}
+        {/* 5. INTEGRAÇÃO HTTP (API) E SIMULADOR */}
         <TabsContent value="integracao" className="space-y-6">
           <Card>
             <CardHeader>

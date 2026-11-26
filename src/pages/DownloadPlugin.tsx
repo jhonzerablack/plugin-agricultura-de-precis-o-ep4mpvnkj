@@ -11,7 +11,7 @@ import {
   ShieldCheck,
   Cpu,
   ArrowRight,
-  ExternalLink,
+  Mountain,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { Link } from 'react-router-dom'
@@ -26,15 +26,9 @@ export default function DownloadPlugin() {
   const handleDownloadZip = async () => {
     setDownloading(true)
     try {
-      // Tenta primeiro baixar o zip estático servido pela pasta pública
-      const response = await fetch('/agricultura_precisao_qgis.zip')
-      let blob: Blob
-      if (response.ok && response.headers.get('content-type') !== 'text/html') {
-        blob = await response.blob()
-      } else {
-        // Fallback robusto usando o gerador de ZIP cliente
-        blob = generateClientSidePluginZip()
-      }
+      // O zip é montado no navegador a partir dos arquivos-fonte reais do plugin
+      // (public/plugin_qgis/agricultura_precisao/), garantindo conteúdo completo.
+      const blob = await generateClientSidePluginZip()
 
       const url = URL.createObjectURL(blob)
       const a = document.createElement('a')
@@ -45,31 +39,20 @@ export default function DownloadPlugin() {
       document.body.removeChild(a)
       URL.revokeObjectURL(url)
 
-      toast.success('Download do pacote do plugin iniciado com sucesso!')
+      toast.success('Download do pacote do plugin v1.1.0 iniciado com sucesso!')
     } catch (err) {
-      console.error('Falha ao baixar plugin:', err)
-      // Garante o fallback
-      try {
-        const fallbackBlob = generateClientSidePluginZip()
-        const url = URL.createObjectURL(fallbackBlob)
-        const a = document.createElement('a')
-        a.href = url
-        a.download = 'agricultura_precisao_qgis.zip'
-        document.body.appendChild(a)
-        a.click()
-        document.body.removeChild(a)
-        URL.revokeObjectURL(url)
-        toast.success('Download do plugin concluído com sucesso!')
-      } catch (e2) {
-        toast.error('Erro ao gerar o arquivo de download do plugin.')
-      }
+      console.error('Falha ao gerar o pacote do plugin:', err)
+      toast.error('Erro ao montar o pacote do plugin. Verifique sua conexão e tente novamente.')
     } finally {
       setDownloading(false)
     }
   }
 
   const arquivosNoPacote = [
-    { nome: 'metadata.txt', desc: 'Metadados oficiais do plugin e compatibilidade com QGIS 3.x' },
+    {
+      nome: 'metadata.txt',
+      desc: 'Metadados oficiais do plugin (v1.1.0) e compatibilidade com QGIS 3.x',
+    },
     {
       nome: '__init__.py',
       desc: 'Ponto de entrada e registro da fábrica de classes (classFactory)',
@@ -77,9 +60,25 @@ export default function DownloadPlugin() {
     { nome: 'plugin.py', desc: 'Integração com barra de ferramentas e menus do QGIS' },
     {
       nome: 'dialog.py',
-      desc: 'Interface gráfica em PyQt com opções de cálculo e sincronização HTTP',
+      desc: 'Janela principal com as abas "Índices de Vegetação" e "Análise de Terreno"',
+    },
+    {
+      nome: 'terreno_dialog.py',
+      desc: 'Aba "Análise de Terreno": seleção do MDE, geração das camadas e do relatório',
     },
     { nome: 'indices.py', desc: 'Algoritmos NumPy de cálculo dos índices VARI, ExG, GLI e TGI' },
+    {
+      nome: 'terreno.py',
+      desc: 'Núcleo da análise: declividade Embrapa, drenagem D8/Strahler e terraços',
+    },
+    {
+      nome: 'camadas_resultado.py',
+      desc: 'Camadas de resultado estilizadas (declividade, drenagem, terraços)',
+    },
+    {
+      nome: 'relatorio_mapa.py',
+      desc: 'Relatório de mapa A4 com cabeçalho, legenda, norte, escala e carimbo',
+    },
     { nome: 'README.md', desc: 'Guia de instalação rápida e documentação em português' },
     { nome: 'icon.svg', desc: 'Ícone oficial do plugin para a barra do QGIS' },
   ]
@@ -90,7 +89,7 @@ export default function DownloadPlugin() {
       <div>
         <div className="flex items-center gap-2 mb-2">
           <Badge variant="outline" className="border-primary text-primary text-xs">
-            Versão Estável 1.0.0
+            Versão Estável 1.1.0
           </Badge>
           <Badge variant="secondary" className="text-xs">
             Compatível com QGIS 3.22 a 3.36+
@@ -101,7 +100,9 @@ export default function DownloadPlugin() {
         </h1>
         <p className="text-sm text-muted-foreground mt-1 max-w-3xl">
           Baixe o pacote oficial instalável manualmente no QGIS. O plugin processa ortomosaicos RGB
-          de drones e envia os índices calculados diretamente para o seu Painel Web.
+          de drones (índices VARI, ExG, GLI e TGI) e agora também gera a Análise de Terreno a partir
+          do MDE: declividade nas classes Embrapa, rede de drenagem D8/Strahler, comportamento de
+          terraços e relatório de mapa com cabeçalho, legenda, norte e escala.
         </p>
       </div>
 
@@ -134,6 +135,10 @@ export default function DownloadPlugin() {
               </span>
               <span className="flex items-center gap-1.5">
                 <CheckCircle2 className="size-4 text-primary" aria-hidden="true" />
+                Análise de Terreno (MDE)
+              </span>
+              <span className="flex items-center gap-1.5">
+                <CheckCircle2 className="size-4 text-primary" aria-hidden="true" />
                 Sincronização HTTP Automática
               </span>
             </div>
@@ -153,6 +158,57 @@ export default function DownloadPlugin() {
               Tamanho do pacote: ~25 KB
             </span>
           </div>
+        </CardContent>
+      </Card>
+
+      {/* Novo recurso — Análise de Terreno */}
+      <Card className="border-emerald-600/30 bg-emerald-600/5">
+        <CardHeader>
+          <CardTitle className="text-lg flex items-center gap-2">
+            <Mountain className="size-5 text-emerald-600" aria-hidden="true" />
+            Novo na versão 1.1.0 — Análise de Terreno
+          </CardTitle>
+          <CardDescription>
+            A partir de um MDE (modelo digital de elevação) do talhão, o plugin gera três mapas em
+            formato de relatório, prontos para impressão ou apresentação:
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="grid grid-cols-1 gap-4 text-sm sm:grid-cols-3">
+          <div className="space-y-1">
+            <p className="font-semibold text-foreground">Declividade (classes Embrapa)</p>
+            <p className="text-xs text-muted-foreground">
+              Plano, suave ondulado, ondulado, forte ondulado e montanhoso — com percentual de área
+              por classe e curvas de nível.
+            </p>
+          </div>
+          <div className="space-y-1">
+            <p className="font-semibold text-foreground">Rede de drenagem (D8 / Strahler)</p>
+            <p className="text-xs text-muted-foreground">
+              Direção e acumulação de fluxo com hierarquia Strahler: cor e espessura por ordem de
+              canal, incluindo nascentes.
+            </p>
+          </div>
+          <div className="space-y-1">
+            <p className="font-semibold text-foreground">Comportamento dos terraços</p>
+            <p className="text-xs text-muted-foreground">
+              Classifica cada terraço como água retida ou transbordada, com percentuais no relatório
+              final.
+            </p>
+          </div>
+        </CardContent>
+        <CardContent className="pt-0">
+          <p className="text-xs text-muted-foreground">
+            Cada relatório sai em A4 paisagem com cabeçalho (título e talhão), legenda com
+            percentuais, rosa dos ventos, barra de escala, carimbo de dados e rodapé — exportável em{' '}
+            <strong>PNG</strong> ou <strong>JPG</strong>. Veja o passo a passo na página{' '}
+            <Link
+              to="/documentacao"
+              className="font-medium text-primary underline underline-offset-2"
+            >
+              Documentação
+            </Link>
+            .
+          </p>
         </CardContent>
       </Card>
 
