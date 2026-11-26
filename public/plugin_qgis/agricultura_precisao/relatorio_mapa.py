@@ -53,6 +53,9 @@ VERSAO_PLUGIN = "1.2.0"
 COR_HEADER = "#2e5d34"  # verde-campo do cabeçalho
 COR_SUAVE = "#5a6b5d"   # cinza-esverdeado dos textos auxiliares
 CREDITOS = "Plugin Agricultura de Precisão v{} · Classes de relevo Embrapa".format(VERSAO_PLUGIN)
+# Créditos do relatório de vegetação: a referência a classes de relevo
+# (Embrapa) é específica dos relatórios de terreno — aqui não se aplica.
+CREDITOS_VEGETACAO = "Plugin Agricultura de Precisão v{} · Índices visíveis RGB".format(VERSAO_PLUGIN)
 
 LARGURA_PAGINA = 297.0  # A4 paisagem (mm)
 ALTURA_PAGINA = 210.0
@@ -116,11 +119,16 @@ def _adicionar_cabecalho(layout, titulo, subtitulo):
     _posicionar(rot_sub, 10, 9.5, LARGURA_PAGINA - 60, 5)
 
 
-def _adicionar_rodape(layout, info_extra=""):
-    """Rodapé com créditos, data/hora de geração e informação adicional."""
+def _adicionar_rodape(layout, info_extra="", creditos=None):
+    """Rodapé com créditos, data/hora de geração e informação adicional.
+
+    creditos: linha de créditos do relatório (padrão: CREDITOS, usado pelos
+    relatórios de terreno). O relatório de vegetação passa créditos próprios
+    (sem a referência "Classes de relevo Embrapa", que lá não se aplica).
+    """
     _caixa(layout, "#f2f5f0", 0, ALTURA_PAGINA - 10, LARGURA_PAGINA, 10, cor_borda="#d7dfd4")
     texto = "{} — gerado em {}".format(
-        CREDITOS, datetime.now().strftime("%d/%m/%Y %H:%M")
+        creditos or CREDITOS, datetime.now().strftime("%d/%m/%Y %H:%M")
     )
     if info_extra:
         texto = "{} | {}".format(info_extra, texto)

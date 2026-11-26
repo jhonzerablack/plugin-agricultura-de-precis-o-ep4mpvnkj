@@ -27,6 +27,7 @@ from qgis.core import QgsRectangle
 from .relatorio_mapa import (
     COR_HEADER,
     COR_SUAVE,
+    CREDITOS_VEGETACAO,
     LARGURA_PAGINA,
     _adicionar_cabecalho,
     _adicionar_escala,
@@ -227,19 +228,24 @@ def gerar_relatorio_vegetacao(
     layout = _nova_pagina_a4_paisagem("Relatório de vegetação — " + rotulo)
     _adicionar_cabecalho(layout, titulo, subtitulo)
 
-    x_mapa, y_mapa, w_mapa, h_mapa = 10, 24, 190, 150
+    # Mapa mais curto (antes ia até y=180): deixa folga entre a barra de
+    # escala (logo abaixo do mapa) e a tabela de médias / rodapé — no PDF
+    # os rótulos da escala ("0 100 200 300...") encostavam no título
+    # "Médias dos índices nesta sessão".
+    x_mapa, y_mapa, w_mapa, h_mapa = 10, 24, 190, 136
     extent_final = _extensao_valida(extent, camada_mapa)
     mapa = _criar_mapa(layout, [camada_mapa], extent_final, x_mapa, y_mapa, w_mapa, h_mapa)
     _adicionar_norte(layout, x_mapa + w_mapa - 18, y_mapa + 4)
-    _adicionar_escala(layout, mapa, x_mapa + 4, y_mapa + h_mapa + 4)
+    _adicionar_escala(layout, mapa, x_mapa + 4, y_mapa + h_mapa + 3, w=70, h=12)
 
-    # Tabela com as médias dos 4 índices (abaixo do mapa, antes do rodapé)
+    # Tabela com as médias dos 4 índices (abaixo da barra de escala, antes
+    # do rodapé) — título em y=182, abaixo dos rótulos da escala (163+12=175)
     medias = medias_indices if isinstance(medias_indices, dict) else {}
     if media_indice is not None:
         medias = dict(medias)
         medias.setdefault(indice, media_indice)
     if medias:
-        _tabela_medias(layout, medias, 10, y_mapa + h_mapa + 6, w_mapa)
+        _tabela_medias(layout, medias, 10, y_mapa + h_mapa + 22, w_mapa)
 
     x_col = 206
     w_col = LARGURA_PAGINA - x_col - 10
@@ -267,6 +273,7 @@ def gerar_relatorio_vegetacao(
     _adicionar_rodape(
         layout,
         "Mapa de calor dos índices visíveis RGB (VARI, ExG, GLI, TGI) — escala -1 a 1",
+        creditos=CREDITOS_VEGETACAO,
     )
 
     return _exportar(layout, pasta_saida, "{}_{}".format(prefixo, indice), formato)
