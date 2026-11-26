@@ -48,7 +48,7 @@ from .qt_compat import (
     aplicar_estilo_forma,
 )
 
-VERSAO_PLUGIN = "1.1.8"
+VERSAO_PLUGIN = "1.2.0"
 COR_HEADER = "#2e5d34"  # verde-campo do cabeçalho
 COR_SUAVE = "#5a6b5d"   # cinza-esverdeado dos textos auxiliares
 CREDITOS = "Plugin Agricultura de Precisão v{} · Classes de relevo Embrapa".format(VERSAO_PLUGIN)
@@ -191,6 +191,12 @@ def _adicionar_legenda(layout, titulo, entradas, x, y, w):
     return yy
 
 
+def _adicionar_titulo_legenda(layout, titulo, x, y, w):
+    """Só o título da legenda (usado quando as entradas têm layout próprio)."""
+    rot_titulo = _rotulo(layout, titulo, 9.5, COR_HEADER, negrito=True)
+    _posicionar(rot_titulo, x, y, w, 6)
+
+
 def _adicionar_carimbo(layout, linhas, x, y, w):
     """Carimbo de dados do relatório (origem do MDE, CRS, área, data)."""
     rot_titulo = _rotulo(layout, "Dados da análise", 9.5, COR_HEADER, negrito=True)
@@ -295,6 +301,18 @@ def _exportar_imagem(layout, caminho_saida, dpi=200):
     return resultado == EXPORT_SUCESSO and os.path.exists(caminho_saida)
 
 
+def _exportar_pdf(layout, caminho_saida, dpi=200):
+    """Exporta o layout para PDF (disponível no QGIS 3.x e 4.x)."""
+    exporter = QgsLayoutExporter(layout)
+    settings = QgsLayoutExporter.PdfExportSettings()
+    settings.dpi = dpi
+    try:
+        resultado = exporter.exportToPdf(caminho_saida, settings)
+    except Exception:
+        return False
+    return resultado == EXPORT_SUCESSO and os.path.exists(caminho_saida)
+
+
 # ---------------------------------------------------------------------------
 # API principal
 # ---------------------------------------------------------------------------
@@ -308,7 +326,7 @@ def gerar_relatorios_terreno(
     prefixo="relatorio_terreno",
     formato="png",
 ):
-    """Gera um relatório (PNG ou JPG) por tema e devolve a lista de arquivos.
+    """Gera um relatório (PNG, JPG ou PDF) por tema e devolve a lista de arquivos.
 
     mde_layer:  QgsRasterLayer do MDE original (usado como base nos mapas).
     titulo:     título da análise (ex.: "Mapa de Declividade e Drenagem").
@@ -320,10 +338,12 @@ def gerar_relatorios_terreno(
                 "terracos" (qualquer uma pode faltar).
     pasta_saida: diretório destino dos arquivos.
     prefixo:    prefixo do nome de arquivo.
-    formato:    "png" ou "jpg".
+    formato:    "png", "jpg" ou "pdf" (v1.2.0).
     """
     if formato.lower() in ("jpg", "jpeg"):
         formato = "jpg"
+    elif formato.lower() == "pdf":
+        formato = "pdf"
     else:
         formato = "png"
 
@@ -369,7 +389,7 @@ def gerar_relatorios_terreno(
             res_decl["resumo"],
             "Declividade calculada por gradiente de Horn (1981)",
         )
-        if _exportar_imagem(layout, caminho):
+        if _exportar_pagina(layout, caminho, formato):
             arquivos.append(caminho)
 
     # Página 2 — Rede de drenagem (Strahler)
@@ -389,7 +409,7 @@ def gerar_relatorios_terreno(
             res_dren["resumo"],
             "Fluxo D8 com acumulação topológica e Strahler",
         )
-        if _exportar_imagem(layout, caminho):
+        if _exportar_pagina(layout, caminho, formato):
             arquivos.append(caminho)
 
     # Página 3 — Terraços (comportamento hídrico)
@@ -414,9 +434,16 @@ def gerar_relatorios_terreno(
             res_terr["resumo"],
             "Cascata por cota entre terraços",
         )
-        if _exportar_imagem(layout, caminho):
+        if _exportar_pagina(layout, caminho, formato):
             arquivos.append(caminho)
 
     if not arquivos:
         raise RuntimeError("Nenhuma página do relatório pôde ser exportada")
     return arquivos
+
+
+def _exportar_pagina(layout, caminho, formato):
+    """Exporta uma página do relatório no formato pedido (PNG/JPG/PDF)."""
+    if formato == "pdf":
+        return _exportar_pdf(layout, caminho)
+    return _exportar_imagem(layout, caminho)
