@@ -51,7 +51,7 @@ export default function DownloadPlugin() {
   const arquivosNoPacote = [
     {
       nome: 'metadata.txt',
-      desc: 'Metadados oficiais do plugin (v1.1.0) e compatibilidade com QGIS 3.x',
+      desc: 'Metadados oficiais do plugin (v1.1.0) e compatibilidade com QGIS 3.10 a 4.x',
     },
     {
       nome: '__init__.py',
@@ -92,11 +92,11 @@ export default function DownloadPlugin() {
             Versão Estável 1.1.0
           </Badge>
           <Badge variant="secondary" className="text-xs">
-            Compatível com QGIS 3.22 a 3.36+
+            Compatível com QGIS 3.10 a 4.x
           </Badge>
         </div>
         <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">
-          Download do Plugin para QGIS 3.x
+          Download do Plugin para QGIS 3.x / 4.x
         </h1>
         <p className="text-sm text-muted-foreground mt-1 max-w-3xl">
           Baixe o pacote oficial instalável manualmente no QGIS. O plugin processa ortomosaicos RGB
@@ -140,6 +140,10 @@ export default function DownloadPlugin() {
               <span className="flex items-center gap-1.5">
                 <CheckCircle2 className="size-4 text-primary" aria-hidden="true" />
                 Sincronização HTTP Automática
+              </span>
+              <span className="flex items-center gap-1.5">
+                <CheckCircle2 className="size-4 text-primary" aria-hidden="true" />
+                Autor: Jhonata Mendes Alves
               </span>
             </div>
           </div>
@@ -280,8 +284,11 @@ export default function DownloadPlugin() {
           </CardHeader>
           <CardContent className="space-y-2 text-xs text-muted-foreground leading-relaxed">
             <p>
-              • <strong>Versão do QGIS:</strong> 3.0 ou superior (testado e homologado nas LTRs
-              3.22, 3.28 e 3.34).
+              • <strong>Autor:</strong> Jhonata Mendes Alves.
+            </p>
+            <p>
+              • <strong>Versão do QGIS:</strong> 3.10 ou superior, incluindo o QGIS 4.x (testado e
+              homologado nas LTRs 3.22, 3.28 e 3.34).
             </p>
             <p>
               • <strong>Dependências Python:</strong> NumPy (já incluso por padrão na instalação

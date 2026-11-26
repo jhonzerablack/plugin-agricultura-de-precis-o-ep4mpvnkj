@@ -1,4 +1,4 @@
-# Plugin Agricultura de Precisão para QGIS 3.x (v1.1.0)
+# Plugin Agricultura de Precisão para QGIS 3.x / 4.x (v1.1.0)
 
 Este plugin tem **dois módulos**:
 
@@ -92,7 +92,8 @@ Após colar a pasta, feche e reabra o QGIS, vá em **Complementos** > **Instalad
 ---
 
 ## Suporte e Requisitos:
-- **Requisitos**: QGIS 3.16 ou superior (Python 3.7+ integrado ao QGIS com NumPy; GDAL incluído no QGIS).
+- **Autor**: Jhonata Mendes Alves.
+- **Requisitos**: QGIS 3.10 ou superior (compatível também com QGIS 4.x — Python 3.7+ integrado ao QGIS com NumPy; GDAL incluído no QGIS).
 - **Formatos suportados**: GeoTIFF, ECW, JP2, PNG/JPG georreferenciado (ortomosaicos RGB e MDEs).
 - **MDE**: recomenda-se CRS métrico (UTM/SIRGAS 2000) — CRS em graus subestima a declividade.
 - **Desenvolvido para**: Drones agrícolas convencionais (DJI Mini, Air, Phantom, Mavic, Autel EVO, etc.).
