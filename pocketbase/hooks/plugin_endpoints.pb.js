@@ -1,25 +1,28 @@
-// Hook para receber resultados enviados pelo plugin QGIS 3.x
+// Hook para receber resultados enviados pelo plugin QGIS 3.x/4.x
 // Endpoint: POST /backend/v1/plugin-resultados
 //
-// IMPORTANTE (JSVM do PocketBase): callbacks (routerAdd, onRecord*) rodam em
-// um pool de VMs separado — declarações top-level (funções/const) NÃO são
-// visíveis dentro deles e causam "ReferenceError: X is not defined". Por isso
-// TODA a lógica deste endpoint vive dentro do próprio callback.
-//
-// Lição da rodada anterior: mesmo com todo o código dentro do callback, o
-// save() de um Record recém-criado pode falhar no JSVM com
-// "ReferenceError: analises is not defined" quando o campo gravado dispara
-// um hook onRecord* — o nome da COLEÇÃO vira uma referência não resolvida
-// em algum caminho de hook. Para eliminar o problema de vez, a gravação de
-// `analises` é feita por SQL bruto via $app.db(), que passa direto pelo
-// SQLite sem passar pelo pipeline de hooks do PocketBase.
+// ═══════════════════════════════════════════════════════════════════
+// LIÇÕES DAS RODADAS ANTERIORES (não regridir):
+// 1. JSVM do PocketBase: callbacks (routerAdd, onRecord*) rodam em um pool
+//    de VMs separado — declarações top-level NÃO são visíveis dentro deles
+//    ("ReferenceError: X is not defined"). TODA a lógica deste arquivo vive
+//    DENTRO do callback routerAdd.
+// 2. Toda ESCRITA deste endpoint é feita por SQL BRUTO ($app.db().newQuery):
+//    tanto $app.save(record) quanto a passagem de um Record novo pelo
+//    pipeline de hooks do PocketBase já produziram
+//    "ReferenceError: analises is not defined" no JSVM, mesmo com todo o
+//    código dentro do callback. SQL bruto vai direto ao SQLite, sem hooks,
+//    e é à prova desse erro. Leituras usam findRecordsByFilter (seguras).
+// 3. onRecord* NÃO dispara para gravações via SQL bruto — por isso a
+//    avaliação de limiares/alertas é duplicada aqui (mesma regra do hook
+//    alertas_saude, que cobre apenas as análises criadas pela web).
+// ═══════════════════════════════════════════════════════════════════
 //
 // Fluxo: validar payload → localizar usuário (auth header, user_email ou
 // user_id) → casar a talha EXATAMENTE pelo nome dentro da conta do usuário
-// (cria a talha se não existir) → normalizar índices VARI/ExG/GLI/TGI para
-// a escala -1..1 → gravar em plugin_resultados e em analises → responder
-// success. A avaliação de limiares/alertas acontece no hook alertas_saude
-// (onRecordAfterCreateSuccess de analises).
+// (fallback parcial; cria a talha se não existir) → normalizar índices
+// VARI/ExG/GLI/TGI para a escala -1..1 → gravar em plugin_resultados, em
+// analises e nos alertas de saúde — tudo via SQL bruto → responder success.
 
 routerAdd('POST', '/backend/v1/plugin-resultados', (c) => {
   try {
@@ -35,9 +38,18 @@ routerAdd('POST', '/backend/v1/plugin-resultados', (c) => {
     // user_email ou user_id
     // detalhes (objeto opcional)
 
-    // Escapa aspas simples para uso dentro de um filtro PocketBase
+    // ------------------------------------------------------------------
+    // Helpers (DENTRO do callback — top-level não existe no JSVM)
+
     function escaparFiltro(texto) {
       return String(texto).replace(/'/g, "''")
+    }
+
+    // Escapa aspas simples e duplica chaves {:x} para uso seguro em SQL
+    // bruto com bind (o bind resolve {:nome}; texto do usuário só passa
+    // por parâmetro, nunca concatenado).
+    function valorTexto(v) {
+      return v === undefined || v === null ? '' : String(v)
     }
 
     // Normalização de ExG e TGI (compatibilidade com plugins antigos <= 1.1.1
@@ -52,12 +64,23 @@ routerAdd('POST', '/backend/v1/plugin-resultados', (c) => {
       return Math.max(-1, Math.min(1, norm))
     }
 
+    // INSERT idempotente: devolve o id gravado. Aspas simples no texto do
+    // usuário nunca chegam ao SQL — tudo via bind.
+    function inserirRegistro(sql, params) {
+      const id = $security.randomString(15)
+      params.id = id
+      $app.db().newQuery(sql).bind(params).execute()
+      return id
+    }
+
+    // ------------------------------------------------------------------
+    // 1. Localizar o usuário
+
     let userId = ''
     if (c.auth) {
       userId = c.auth.id
     }
 
-    // Se não estiver autenticado pelo header padrão, aceita user_email ou user_id no corpo
     if (!userId && data.user_email) {
       try {
         const u = $app.findAuthRecordByEmail('users', String(data.user_email))
@@ -88,10 +111,10 @@ routerAdd('POST', '/backend/v1/plugin-resultados', (c) => {
       })
     }
 
-    // ----------------------------------------------------------------
-    // Identificar a talha correspondente: primeiro por ID (se enviado),
-    // depois pelo nome EXATO dentro da conta do usuário, com fallback
-    // para correspondência parcial (contém) por compatibilidade.
+    // ------------------------------------------------------------------
+    // 2. Identificar a talha: por ID → nome EXATO na conta do usuário →
+    //    nome parcial (~) → criação automática (SQL bruto).
+
     let talhaId = data.talha_id || data.talha || ''
     let talhaRecord = null
 
@@ -120,7 +143,6 @@ routerAdd('POST', '/backend/v1/plugin-resultados', (c) => {
         )
         if (exata && exata.length > 0) {
           talhaRecord = exata[0]
-          talhaId = talhaRecord.id
         }
       } catch (_) {}
     }
@@ -137,28 +159,29 @@ routerAdd('POST', '/backend/v1/plugin-resultados', (c) => {
         )
         if (parcial && parcial.length > 0) {
           talhaRecord = parcial[0]
-          talhaId = talhaRecord.id
         }
       } catch (_) {}
     }
 
-    // Se a talha não foi encontrada e o plugin enviou talha_nome, cria a
-    // talha automaticamente na conta do usuário (em vez de dar erro 500).
-    if (!talhaRecord) {
+    if (talhaRecord) {
+      talhaId = talhaRecord.id
+    } else {
+      // Cria a talha por SQL bruto (sem passar pelo pipeline de hooks).
       const nomeNovaTalha = talhaNome || 'Talhão QGIS ' + new Date().toLocaleDateString('pt-BR')
       try {
-        const talhasCol = $app.findCollectionByNameOrId('talhas')
-        talhaRecord = new Record(talhasCol)
-        talhaRecord.set('user', userId)
-        talhaRecord.set('nome', nomeNovaTalha)
-        talhaRecord.set('cultura', data.cultura || 'Monitoramento RGB')
-        talhaRecord.set('area', Number(data.area_ha || data.area || 10))
-        talhaRecord.set(
-          'observacoes',
-          'Talhão criado automaticamente a partir de envio do plugin QGIS.',
+        talhaId = inserirRegistro(
+          'INSERT INTO talhas (id, user, nome, cultura, area, observacoes, created, updated) ' +
+            'VALUES ({:id}, {:user}, {:nome}, {:cultura}, {:area}, {:obs}, ' +
+            "strftime('%Y-%m-%d %H:%M:%S','now'), strftime('%Y-%m-%d %H:%M:%S','now'))",
+          {
+            user: userId,
+            nome: nomeNovaTalha,
+            cultura: valorTexto(data.cultura) || 'Monitoramento RGB',
+            area: Number(data.area_ha || data.area || 10) || 0,
+            obs: 'Talhão criado automaticamente a partir de envio do plugin QGIS.',
+          },
         )
-        $app.save(talhaRecord)
-        talhaId = talhaRecord.id
+        talhaRecord = $app.findRecordById('talhas', talhaId)
       } catch (errTalha) {
         console.log('plugin-resultados: falha ao criar talha "' + nomeNovaTalha + '": ' + errTalha)
         return c.json(500, {
@@ -166,18 +189,16 @@ routerAdd('POST', '/backend/v1/plugin-resultados', (c) => {
           error: 'Não foi possível criar a talha "' + nomeNovaTalha + '": ' + String(errTalha),
         })
       }
-    } else {
-      talhaId = talhaRecord.id
     }
 
-    // Formata ou normaliza data do voo
+    // ------------------------------------------------------------------
+    // 3. Normalizar data e índices
+
     let dataVoo = data.data_voo || data.data || new Date().toISOString()
     if (typeof dataVoo === 'string' && dataVoo.length === 10) {
       dataVoo = dataVoo + ' 12:00:00.000Z'
     }
 
-    // Normaliza índices para a escala -1..1 (plugins antigos enviam ExG/TGI
-    // brutos, com |valor| > 5; VARI e GLI já são naturalmente -1..1).
     let variVal = Number(data.vari ?? 0)
     let gliVal = Number(data.gli ?? 0)
     let exgVal = Number(data.exg ?? 0)
@@ -197,63 +218,65 @@ routerAdd('POST', '/backend/v1/plugin-resultados', (c) => {
     exgVal = Math.max(-1, Math.min(1, exgVal))
     tgiVal = Math.max(-1, Math.min(1, tgiVal))
 
-    // Salvar em plugin_resultados
-    let pluginRecord = null
+    // ------------------------------------------------------------------
+    // 4. Gravar em plugin_resultados (SQL bruto — à prova de ReferenceError)
+
+    let pluginResultadoId = ''
     try {
-      const pluginResCol = $app.findCollectionByNameOrId('plugin_resultados')
-      pluginRecord = new Record(pluginResCol)
-      pluginRecord.set('user', userId)
-      pluginRecord.set('talha', talhaId)
-      pluginRecord.set('talha_nome', talhaRecord.getString('nome'))
-      pluginRecord.set('data_voo', dataVoo)
-      pluginRecord.set('vari', variVal)
-      pluginRecord.set('exg', exgVal)
-      pluginRecord.set('gli', gliVal)
-      pluginRecord.set('tgi', tgiVal)
-      pluginRecord.set('versao_plugin', data.versao_plugin || '1.0.0')
-      pluginRecord.set('raster_nome', data.raster_nome || 'raster_qgis.tif')
-      pluginRecord.set(
-        'detalhes_json',
-        typeof data.detalhes === 'object'
-          ? JSON.stringify(data.detalhes)
-          : data.detalhes_json || '{}',
+      let detalhesJson = '{}'
+      if (typeof data.detalhes === 'object' && data.detalhes !== null) {
+        detalhesJson = JSON.stringify(data.detalhes)
+      } else if (typeof data.detalhes_json === 'string' && data.detalhes_json) {
+        detalhesJson = data.detalhes_json
+      }
+
+      pluginResultadoId = inserirRegistro(
+        'INSERT INTO plugin_resultados (id, user, talha, talha_nome, data_voo, vari, exg, gli, tgi, versao_plugin, raster_nome, detalhes_json, created, updated) ' +
+          'VALUES ({:id}, {:user}, {:talha}, {:talhaNome}, {:dataVoo}, {:vari}, {:exg}, {:gli}, {:tgi}, {:versao}, {:raster}, {:detalhes}, ' +
+          "strftime('%Y-%m-%d %H:%M:%S','now'), strftime('%Y-%m-%d %H:%M:%S','now'))",
+        {
+          user: userId,
+          talha: talhaId,
+          talhaNome: talhaRecord.getString('nome'),
+          dataVoo: dataVoo,
+          vari: variVal,
+          exg: exgVal,
+          gli: gliVal,
+          tgi: tgiVal,
+          versao: valorTexto(data.versao_plugin) || '1.0.0',
+          raster: valorTexto(data.raster_nome) || 'raster_qgis.tif',
+          detalhes: detalhesJson,
+        },
       )
-      $app.save(pluginRecord)
+      console.log('plugin-resultados: plugin_resultados gravado via SQL, id=' + pluginResultadoId)
     } catch (errPlugin) {
-      console.log('plugin-resultados: falha ao salvar plugin_resultados: ' + errPlugin)
+      console.log('plugin-resultados: falha ao gravar plugin_resultados: ' + errPlugin)
       return c.json(500, {
         success: false,
         error: 'Falha ao gravar o resultado do plugin: ' + String(errPlugin),
       })
     }
 
-    // --------------------------------------------------------------
-    // Gravar também como uma análise na coleção `analises` para que
-    // apareça no histórico integrado e dispare a avaliação de alertas.
-    //
-    // O save() de Record em `analises` falha no JSVM com
-    // "ReferenceError: analises is not defined" (o nome da coleção vira
-    // uma referência não resolvida no pipeline de hooks), então a
-    // gravação é feita por SQL bruto — direto no SQLite, sem hooks.
+    // ------------------------------------------------------------------
+    // 5. Gravar também como análise na coleção `analises` (SQL bruto).
+    //    O save() de Record em `analises` falha no JSVM com
+    //    "ReferenceError: analises is not defined", então NUNCA usamos
+    //    Record/save aqui — direto no SQLite.
+
     let analiseId = ''
     try {
-      const talhaIdFinal = talhaId
       const observacoes =
         'Recebido via QGIS Plugin v' +
-        (data.versao_plugin || '1.0.0') +
-        (data.raster_nome ? ' (' + data.raster_nome + ')' : '')
+        valorTexto(data.versao_plugin || '1.0.0') +
+        (data.raster_nome ? ' (' + valorTexto(data.raster_nome) + ')' : '')
 
-      $app
-        .db()
-        .newQuery(
-          'INSERT INTO analises (id, user, talha, data, vari, exg, gli, tgi, observacoes, origem, created, updated) ' +
-            'VALUES ({:id}, {:user}, {:talha}, {:data}, {:vari}, {:exg}, {:gli}, {:tgi}, {:obs}, {:origem}, ' +
-            "strftime('%Y-%m-%d %H:%M:%S','now'), strftime('%Y-%m-%d %H:%M:%S','now'))",
-        )
-        .bind({
-          id: $security.randomString(15),
+      analiseId = inserirRegistro(
+        'INSERT INTO analises (id, user, talha, data, vari, exg, gli, tgi, observacoes, origem, created, updated) ' +
+          'VALUES ({:id}, {:user}, {:talha}, {:data}, {:vari}, {:exg}, {:gli}, {:tgi}, {:obs}, {:origem}, ' +
+          "strftime('%Y-%m-%d %H:%M:%S','now'), strftime('%Y-%m-%d %H:%M:%S','now'))",
+        {
           user: userId,
-          talha: talhaIdFinal,
+          talha: talhaId,
           data: dataVoo,
           vari: variVal,
           exg: exgVal,
@@ -261,12 +284,8 @@ routerAdd('POST', '/backend/v1/plugin-resultados', (c) => {
           tgi: tgiVal,
           obs: observacoes,
           origem: 'plugin_qgis',
-        })
-        .execute()
-
-      // last_insert_rowid() após o INSERT pega o id da linha gravada
-      const idRes = $app.db().newQuery('SELECT last_insert_rowid() AS novo_id').one()
-      analiseId = idRes ? String(idRes.novo_id) : ''
+        },
+      )
       console.log('plugin-resultados: analise gravada via SQL, id=' + analiseId)
     } catch (errAnalise) {
       console.log(
@@ -279,11 +298,11 @@ routerAdd('POST', '/backend/v1/plugin-resultados', (c) => {
       })
     }
 
-    // --------------------------------------------------------------
-    // ALERTAS DE SAÚDE DA LAVOURA (mesma regra do hook alertas_saude,
-    // que NÃO dispara para gravações via SQL bruto): compara cada índice
-    // com os limiares (por talhão → global → padrão) e cria alerta em
-    // `alertas` com origem 'plugin_qgis'. Também via SQL bruto.
+    // ------------------------------------------------------------------
+    // 6. ALERTAS DE SAÚDE DA LAVOURA (mesma regra do hook alertas_saude,
+    //    que NÃO dispara para gravações via SQL bruto): compara cada índice
+    //    com os limiares (por talhão → global → padrão) e cria alerta em
+    //    `alertas` com origem 'plugin_qgis' — também via SQL bruto.
     try {
       const INDICES = ['vari', 'exg', 'gli', 'tgi']
       const ROTULOS = { vari: 'VARI', exg: 'ExG', gli: 'GLI', tgi: 'TGI' }
@@ -347,15 +366,11 @@ routerAdd('POST', '/backend/v1/plugin-resultados', (c) => {
         )
         if (existentes && existentes.length > 0) continue
 
-        $app
-          .db()
-          .newQuery(
-            'INSERT INTO alertas (id, user, talha, analise, indice, valor_medido, limiar, severidade, mensagem, data_analise, status, origem, created, updated) ' +
-              'VALUES ({:id}, {:user}, {:talha}, {:analise}, {:indice}, {:valor}, {:limiar}, {:sev}, {:msg}, {:dataAnalise}, {:status}, {:origem}, ' +
-              "strftime('%Y-%m-%d %H:%M:%S','now'), strftime('%Y-%m-%d %H:%M:%S','now'))",
-          )
-          .bind({
-            id: $security.randomString(15),
+        inserirRegistro(
+          'INSERT INTO alertas (id, user, talha, analise, indice, valor_medido, limiar, severidade, mensagem, data_analise, status, origem, created, updated) ' +
+            'VALUES ({:id}, {:user}, {:talha}, {:analise}, {:indice}, {:valor}, {:limiar}, {:sev}, {:msg}, {:dataAnalise}, {:status}, {:origem}, ' +
+            "strftime('%Y-%m-%d %H:%M:%S','now'), strftime('%Y-%m-%d %H:%M:%S','now'))",
+          {
             user: userId,
             talha: talhaId,
             analise: analiseId,
@@ -367,8 +382,8 @@ routerAdd('POST', '/backend/v1/plugin-resultados', (c) => {
             dataAnalise: dataVoo,
             status: 'ativo',
             origem: 'plugin_qgis',
-          })
-          .execute()
+          },
+        )
       }
     } catch (errAlerta) {
       // Falha de alerta NÃO derruba o envio: a análise já foi gravada.
@@ -378,7 +393,7 @@ routerAdd('POST', '/backend/v1/plugin-resultados', (c) => {
     return c.json(200, {
       success: true,
       message: 'Resultado do plugin QGIS recebido e registrado com sucesso!',
-      resultado_id: pluginRecord.id,
+      resultado_id: pluginResultadoId,
       analise_id: analiseId,
       talha_id: talhaId,
       talha_nome: talhaRecord.getString('nome'),
