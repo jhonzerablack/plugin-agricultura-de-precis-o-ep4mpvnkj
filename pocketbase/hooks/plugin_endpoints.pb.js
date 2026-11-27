@@ -6,6 +6,14 @@
 // visíveis dentro deles e causam "ReferenceError: X is not defined". Por isso
 // TODA a lógica deste endpoint vive dentro do próprio callback.
 //
+// Lição da rodada anterior: mesmo com todo o código dentro do callback, o
+// save() de um Record recém-criado pode falhar no JSVM com
+// "ReferenceError: analises is not defined" quando o campo gravado dispara
+// um hook onRecord* — o nome da COLEÇÃO vira uma referência não resolvida
+// em algum caminho de hook. Para eliminar o problema de vez, a gravação de
+// `analises` é feita por SQL bruto via $app.db(), que passa direto pelo
+// SQLite sem passar pelo pipeline de hooks do PocketBase.
+//
 // Fluxo: validar payload → localizar usuário (auth header, user_email ou
 // user_id) → casar a talha EXATAMENTE pelo nome dentro da conta do usuário
 // (cria a talha se não existir) → normalizar índices VARI/ExG/GLI/TGI para
@@ -219,27 +227,47 @@ routerAdd('POST', '/backend/v1/plugin-resultados', (c) => {
       })
     }
 
-    // Também salvar como uma análise na coleção `analises` para que apareça
-    // no histórico integrado e dispare a avaliação de alertas (hook alertas_saude)
-    let analiseRecord = null
+    // --------------------------------------------------------------
+    // Gravar também como uma análise na coleção `analises` para que
+    // apareça no histórico integrado e dispare a avaliação de alertas.
+    //
+    // O save() de Record em `analises` falha no JSVM com
+    // "ReferenceError: analises is not defined" (o nome da coleção vira
+    // uma referência não resolvida no pipeline de hooks), então a
+    // gravação é feita por SQL bruto — direto no SQLite, sem hooks.
+    let analiseId = ''
     try {
-      const analisesCol = $app.findCollectionByNameOrId('analises')
-      analiseRecord = new Record(analisesCol)
-      analiseRecord.set('user', userId)
-      analiseRecord.set('talha', talhaId)
-      analiseRecord.set('data', dataVoo)
-      analiseRecord.set('vari', variVal)
-      analiseRecord.set('exg', exgVal)
-      analiseRecord.set('gli', gliVal)
-      analiseRecord.set('tgi', tgiVal)
-      analiseRecord.set(
-        'observacoes',
+      const talhaIdFinal = talhaId
+      const observacoes =
         'Recebido via QGIS Plugin v' +
-          (data.versao_plugin || '1.0.0') +
-          (data.raster_nome ? ' (' + data.raster_nome + ')' : ''),
-      )
-      analiseRecord.set('origem', 'plugin_qgis')
-      $app.save(analiseRecord)
+        (data.versao_plugin || '1.0.0') +
+        (data.raster_nome ? ' (' + data.raster_nome + ')' : '')
+
+      $app
+        .db()
+        .newQuery(
+          'INSERT INTO analises (id, user, talha, data, vari, exg, gli, tgi, observacoes, origem, created, updated) ' +
+            'VALUES ({:id}, {:user}, {:talha}, {:data}, {:vari}, {:exg}, {:gli}, {:tgi}, {:obs}, {:origem}, ' +
+            "strftime('%Y-%m-%d %H:%M:%S','now'), strftime('%Y-%m-%d %H:%M:%S','now'))",
+        )
+        .bind({
+          id: $security.randomString(15),
+          user: userId,
+          talha: talhaIdFinal,
+          data: dataVoo,
+          vari: variVal,
+          exg: exgVal,
+          gli: gliVal,
+          tgi: tgiVal,
+          obs: observacoes,
+          origem: 'plugin_qgis',
+        })
+        .execute()
+
+      // last_insert_rowid() após o INSERT pega o id da linha gravada
+      const idRes = $app.db().newQuery('SELECT last_insert_rowid() AS novo_id').one()
+      analiseId = idRes ? String(idRes.novo_id) : ''
+      console.log('plugin-resultados: analise gravada via SQL, id=' + analiseId)
     } catch (errAnalise) {
       console.log(
         'plugin-resultados: falha ao salvar analise (resultado ja gravado em plugin_resultados): ' +
@@ -251,11 +279,107 @@ routerAdd('POST', '/backend/v1/plugin-resultados', (c) => {
       })
     }
 
+    // --------------------------------------------------------------
+    // ALERTAS DE SAÚDE DA LAVOURA (mesma regra do hook alertas_saude,
+    // que NÃO dispara para gravações via SQL bruto): compara cada índice
+    // com os limiares (por talhão → global → padrão) e cria alerta em
+    // `alertas` com origem 'plugin_qgis'. Também via SQL bruto.
+    try {
+      const INDICES = ['vari', 'exg', 'gli', 'tgi']
+      const ROTULOS = { vari: 'VARI', exg: 'ExG', gli: 'GLI', tgi: 'TGI' }
+      const PADRAO = {
+        vari: { critico: 0.15, atencao: 0.3 },
+        exg: { critico: 0.15, atencao: 0.3 },
+        gli: { critico: 0.15, atencao: 0.3 },
+        tgi: { critico: 0.15, atencao: 0.3 },
+      }
+      const valores = {
+        vari: variVal,
+        exg: exgVal,
+        gli: gliVal,
+        tgi: tgiVal,
+      }
+
+      // Limiares: override por talhão → config global (talha vazio) → padrão
+      let limReg = null
+      let limOk = false
+      try {
+        limReg = $app.findFirstRecordByFilter('limiares_config', "talha = '" + talhaId + "'")
+        limOk = true
+      } catch (_) {}
+      if (!limOk) {
+        try {
+          limReg = $app.findFirstRecordByFilter('limiares_config', "talha = ''")
+          limOk = true
+        } catch (_) {}
+      }
+
+      for (let i = 0; i < INDICES.length; i++) {
+        const idx = INDICES[i]
+        const lim =
+          limOk && limReg
+            ? {
+                critico: limReg.getFloat(idx + '_critico'),
+                atencao: limReg.getFloat(idx + '_atencao'),
+              }
+            : { critico: PADRAO[idx].critico, atencao: PADRAO[idx].atencao }
+        const valor = valores[idx]
+        if (!isFinite(valor) || !lim) continue
+        if (valor >= lim.atencao) continue // sem alerta (valor >= limiar de atenção)
+
+        const sev = valor < lim.critico ? 'critico' : 'atencao'
+        const msg =
+          ROTULOS[idx] +
+          ' ' +
+          valor.toFixed(2).replace('.', ',') +
+          ' na talha ' +
+          talhaRecord.getString('nome') +
+          (sev === 'critico'
+            ? ' — estresse severo de vegetação'
+            : ' — vegetação abaixo do esperado, requer atenção')
+
+        const existentes = $app.findRecordsByFilter(
+          'alertas',
+          "analise = '" + analiseId + "' && indice = '" + idx + "'",
+          '',
+          1,
+          0,
+        )
+        if (existentes && existentes.length > 0) continue
+
+        $app
+          .db()
+          .newQuery(
+            'INSERT INTO alertas (id, user, talha, analise, indice, valor_medido, limiar, severidade, mensagem, data_analise, status, origem, created, updated) ' +
+              'VALUES ({:id}, {:user}, {:talha}, {:analise}, {:indice}, {:valor}, {:limiar}, {:sev}, {:msg}, {:dataAnalise}, {:status}, {:origem}, ' +
+              "strftime('%Y-%m-%d %H:%M:%S','now'), strftime('%Y-%m-%d %H:%M:%S','now'))",
+          )
+          .bind({
+            id: $security.randomString(15),
+            user: userId,
+            talha: talhaId,
+            analise: analiseId,
+            indice: idx,
+            valor: valor,
+            limiar: sev === 'critico' ? lim.critico : lim.atencao,
+            sev: sev,
+            msg: msg,
+            dataAnalise: dataVoo,
+            status: 'ativo',
+            origem: 'plugin_qgis',
+          })
+          .execute()
+      }
+    } catch (errAlerta) {
+      // Falha de alerta NÃO derruba o envio: a análise já foi gravada.
+      console.log('plugin-resultados: falha ao gerar alertas: ' + errAlerta)
+    }
+
     return c.json(200, {
       success: true,
       message: 'Resultado do plugin QGIS recebido e registrado com sucesso!',
       resultado_id: pluginRecord.id,
-      analise_id: analiseRecord.id,
+      analise_id: analiseId,
       talha_id: talhaId,
       talha_nome: talhaRecord.getString('nome'),
       valores: {
