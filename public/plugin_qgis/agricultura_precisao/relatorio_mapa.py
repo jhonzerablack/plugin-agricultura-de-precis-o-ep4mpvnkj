@@ -136,26 +136,94 @@ def _adicionar_rodape(layout, info_extra="", creditos=None):
     _posicionar(rodape, 10, ALTURA_PAGINA - 7.5, LARGURA_PAGINA - 20, 5)
 
 
+def _rect_enquadramento(extent, camadas=()):
+    """Extent COMPLETO a enquadrar, como QgsRectangle com margem de ~5%.
+
+    Faz a UNIÃO do extent informado com o extent real de cada camada do
+    mapa (camada principal + camadas de contexto, ex.: drenagem sobre o
+    relevo) — nunca a extensão atual do canvas do QGIS, que fazia o
+    relatório sair só com a parte do talhão visível na tela.
+    """
+    candidatos = []
+    if extent is not None:
+        try:
+            if len(extent) == 4:
+                candidatos.append(tuple(float(v) for v in extent))
+        except (TypeError, ValueError):
+            pass
+    for cam in camadas or ():
+        if cam is None:
+            continue
+        try:
+            ext = cam.extent()
+            if (ext is not None and not ext.isEmpty()
+                    and ext.width() > 0 and ext.height() > 0):
+                candidatos.append((
+                    ext.xMinimum(), ext.yMinimum(),
+                    ext.xMaximum(), ext.yMaximum(),
+                ))
+        except Exception:
+            continue
+    if not candidatos:
+        raise ValueError(
+            "Sem extensão válida para enquadrar o mapa do relatório — "
+            "verifique se a camada analisada ainda está carregada no projeto."
+        )
+    xmin, ymin, xmax, ymax = candidatos[0]
+    for c_xmin, c_ymin, c_xmax, c_ymax in candidatos[1:]:
+        xmin, ymin = min(xmin, c_xmin), min(ymin, c_ymin)
+        xmax, ymax = max(xmax, c_xmax), max(ymax, c_ymax)
+    rect = QgsRectangle(xmin, ymin, xmax, ymax)
+    rect.scale(1.05)  # margem de ~5% ao redor da área analisada
+    return rect
+
+
+def _aplicar_extent(mapa, rect):
+    """Enquadra o item de mapa no extent pedido SEM alterar o quadro.
+
+    zoomToExtent (QGIS 3.x+) mantém o tamanho do item e ajusta apenas o
+    zoom/proporção. setExtent pode REDIMENSIONAR o item para casar com a
+    proporção do extent — o quadro do mapa crescia além da página e o
+    relatório saía mostrando só uma parte da camada analisada.
+    """
+    try:
+        mapa.zoomToExtent(rect)
+    except AttributeError:  # QGIS muito antigo, sem zoomToExtent
+        mapa.setExtent(rect)
+
+
 def _criar_mapa(layout, camadas, extent, x, y, w, h):
     """Item de mapa emoldurado com as camadas de resultado.
 
     No QGIS 4.x o item de mapa PRECISA ser adicionado ao layout antes de
     receber extent/camadas: configurar antes de addLayoutItem deixava o
     quadro vazio no PDF/PNG exportado (relatório "em branco").
+
+    O enquadramento é SEMPRE a extensão COMPLETA das camadas (união dos
+    extents + margem de 5%) — nunca a extensão do canvas do QGIS, e o
+    tamanho do quadro (w×h) é preservado (sem distorção).
     """
     mapa = QgsLayoutItemMap(layout)
     layout.addLayoutItem(mapa)
+    # Tamanho/posição FINAIS antes do extent: os cálculos de proporção de
+    # setExtent/zoomToExtent usam o tamanho do item.
+    _posicionar(mapa, x, y, w, h)
     mapa.setRect(QRectF(0, 0, w, h))
     mapa.setLayers([c for c in camadas if c is not None])
-    rect = QgsRectangle(extent[0], extent[1], extent[2], extent[3])
-    rect.scale(1.05)
-    mapa.setExtent(rect)
+    rect = _rect_enquadramento(extent, camadas)
+    _aplicar_extent(mapa, rect)
+    # Reafirma o quadro do layout e reenquadra: o fallback setExtent (só em
+    # QGIS muito antigo) pode redimensionar o item para casar com a
+    # proporção do extent — o quadro volta ao tamanho do layout e a camada
+    # inteira permanece dentro do quadro final.
+    _posicionar(mapa, x, y, w, h)
+    mapa.setRect(QRectF(0, 0, w, h))
+    _aplicar_extent(mapa, rect)
+    _posicionar(mapa, x, y, w, h)
+    mapa.setRect(QRectF(0, 0, w, h))
     mapa.setBackgroundColor(QColor("#ffffff"))
     mapa.setFrameEnabled(True)
     mapa.setFrameStrokeColor(QColor("#4d4d4d"))
-    _posicionar(mapa, x, y, w, h)
-    mapa.setRect(QRectF(0, 0, w, h))
-    mapa.setExtent(rect)
     return mapa
 
 

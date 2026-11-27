@@ -336,12 +336,15 @@ def gerar_relatorio_comparativo(
 
     # Dois mapas lado a lado (norte + escala por mapa)
     y_mapa, h_mapa = 24, 118
+    # Mesma extensão COMPLETA para os dois quadros (união feita dentro de
+    # _criar_mapa com os extents reais de cada camada + margem de 5%) —
+    # os dois voos do mesmo talhão ficam alinhados lado a lado.
     extent_final = _extensao_valida(extent, camada_mapa_1)
     mapa1 = _criar_mapa(layout, [camada_mapa_1], extent_final, 10, y_mapa, 138, h_mapa)
     _adicionar_norte(layout, 10 + 138 - 16, y_mapa + 3, lado=12)
     _adicionar_escala(layout, mapa1, 12, y_mapa + h_mapa + 3, w=60, h=12)
 
-    mapa2 = _criar_mapa(layout, [camada_mapa_2], extent, 154, y_mapa, 138, h_mapa)
+    mapa2 = _criar_mapa(layout, [camada_mapa_2], extent_final, 154, y_mapa, 138, h_mapa)
     if crs_authid is None:
         crs_authid = _crs_da_camada(camada_mapa_1)
     rot_crs = _rotulo(layout, "CRS: {}".format(crs_authid), 7.5, COR_SUAVE)
