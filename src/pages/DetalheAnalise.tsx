@@ -238,10 +238,10 @@ export default function DetalheAnalise() {
           </CardHeader>
           <CardContent>
             <div className="text-3xl font-extrabold text-emerald-600">
-              {Number(analise.exg).toFixed(1)}
+              {Number(analise.exg).toFixed(2)}
             </div>
             <p className="text-[11px] text-muted-foreground mt-1">
-              Fórmula: <code>2*G - R - B</code>
+              Fórmula: <code>2*G - R - B</code> <span className="text-[10px]">(normalizado)</span>
             </p>
             <p className="text-[10px] text-muted-foreground/80 mt-0.5">
               Destaca plantas verdes contra o solo e resíduos.
@@ -276,10 +276,11 @@ export default function DetalheAnalise() {
           </CardHeader>
           <CardContent>
             <div className="text-3xl font-extrabold text-green-700">
-              {Number(analise.tgi).toFixed(1)}
+              {Number(analise.tgi).toFixed(2)}
             </div>
             <p className="text-[11px] text-muted-foreground mt-1">
-              Fórmula: <code>G - 0.39*R - 0.61*B</code>
+              Fórmula: <code>G - 0.39*R - 0.61*B</code>{' '}
+              <span className="text-[10px]">(normalizado)</span>
             </p>
             <p className="text-[10px] text-muted-foreground/80 mt-0.5">
               Estimativa do teor foliar de clorofila sem infravermelho.
@@ -436,7 +437,7 @@ export default function DetalheAnalise() {
                 densidade de biomassa verde.
               </p>
               <p>
-                <strong>ExG (&gt; 25):</strong> Forte contraste contra solo descoberto e palhada,
+                <strong>ExG (&gt; 0.30):</strong> Forte contraste contra solo descoberto e palhada,
                 facilitando detecção de falhas de plantio.
               </p>
               <p>
@@ -444,7 +445,7 @@ export default function DetalheAnalise() {
                 diferentes horários de voo.
               </p>
               <p>
-                <strong>TGI (&gt; 15):</strong> Altamente correlacionado ao teor de nitrogênio
+                <strong>TGI (&gt; 0.30):</strong> Altamente correlacionado ao teor de nitrogênio
                 foliar e clorofila ativa.
               </p>
             </CardContent>

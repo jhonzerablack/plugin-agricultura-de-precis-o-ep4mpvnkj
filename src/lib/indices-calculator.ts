@@ -3,17 +3,41 @@ export interface CalculatedIndices {
   exg: number
   gli: number
   tgi: number
+  /** ExG na escala bruta de níveis digitais (2*G - R - B), para auditoria. */
+  exgBruto: number
+  /** TGI na escala bruta de níveis digitais (G - 0.39*R - 0.61*B), para auditoria. */
+  tgiBruto: number
   sampledPixels: number
   classifiedCoverPercent: number
+}
+
+// Faixas típicas de DN 8 bits (as MESMAS do hook plugin_endpoints.pb.js):
+// ExG bruto ~ [-255, 510]; TGI bruto ~ [-155, 100]. A normalização min-max
+// sobre essas faixas traz ExG/TGI para a escala -1..1 usada pelos limiares
+// de alerta do painel — a mesma que o plugin QGIS e o backend já reportam.
+const EXG_MIN_BRUTO = -255
+const EXG_MAX_BRUTO = 510
+const TGI_MIN_BRUTO = -155
+const TGI_MAX_BRUTO = 100
+
+/** Normaliza um valor bruto de ExG/TGI (nível digital 8 bits) para a faixa -1..1. */
+function normalizarIndiceBruto(v: number, min: number, max: number): number {
+  if (!Number.isFinite(v)) return 0
+  const norm = ((v - min) / (max - min)) * 2 - 1
+  return Math.max(-1, Math.min(1, norm))
 }
 
 /**
  * Processa uma imagem RGB (File ou Blob) no navegador usando HTML5 Canvas
  * e calcula os 4 índices visíveis:
- * - VARI = (G - R) / (G + R - B)
- * - ExG  = 2*G - R - B
- * - GLI  = (2*G - R - B) / (2*G + R + B)
- * - TGI  = G - 0.39*R - 0.61*B
+ * - VARI = (G - R) / (G + R - B)                       (já sai em -1..1)
+ * - ExG  = 2*G - R - B  → normalizado min-max p/ -1..1
+ * - GLI  = (2*G - R - B) / (2*G + R + B)               (já sai em -1..1)
+ * - TGI  = G - 0.39*R - 0.61*B → normalizado min-max p/ -1..1
+ *
+ * ExG e TGI seguem o MESMO padrão do plugin QGIS (indices.py, v1.1.2+) e do
+ * hook plugin_endpoints.pb.js: calculados na escala bruta de níveis digitais
+ * e normalizados para -1..1 (faixa dos limiares de alerta do painel).
  */
 export async function calculateRGBIndicesFromImage(file: File | Blob): Promise<CalculatedIndices> {
   return new Promise((resolve, reject) => {
@@ -51,9 +75,9 @@ export async function calculateRGBIndicesFromImage(file: File | Blob): Promise<C
         const data = imgData.data
 
         let sumVari = 0
-        let sumExg = 0
+        let sumExgBruto = 0
         let sumGli = 0
-        let sumTgi = 0
+        let sumTgiBruto = 0
         let validPixels = 0
         let greenCoverPixels = 0
 
@@ -79,7 +103,7 @@ export async function calculateRGBIndicesFromImage(file: File | Blob): Promise<C
           // Clipa entre -1 e 1 para evitar ruídos de divisão
           variPixel = Math.max(-1, Math.min(1, variPixel))
 
-          // 2. ExG = 2*G - R - B
+          // 2. ExG = 2*G - R - B (escala bruta; normalizada ao final sobre a média)
           const exgPixel = 2 * g - r - b
 
           // 3. GLI = (2*G - R - B) / (2*G + R + B)
@@ -90,13 +114,13 @@ export async function calculateRGBIndicesFromImage(file: File | Blob): Promise<C
           }
           gliPixel = Math.max(-1, Math.min(1, gliPixel))
 
-          // 4. TGI = G - 0.39*R - 0.61*B
+          // 4. TGI = G - 0.39*R - 0.61*B (escala bruta; normalizada ao final sobre a média)
           const tgiPixel = g - 0.39 * r - 0.61 * b
 
           sumVari += variPixel
-          sumExg += exgPixel
+          sumExgBruto += exgPixel
           sumGli += gliPixel
-          sumTgi += tgiPixel
+          sumTgiBruto += tgiPixel
           validPixels++
 
           // Considera cobertura verde se ExG > 10 ou VARI > 0.1
@@ -108,26 +132,32 @@ export async function calculateRGBIndicesFromImage(file: File | Blob): Promise<C
         if (validPixels === 0) {
           resolve({
             vari: 0.35,
-            exg: 35.0,
+            exg: 0.38,
             gli: 0.25,
-            tgi: 15.0,
+            tgi: 0.22,
+            exgBruto: 38.5,
+            tgiBruto: 16.8,
             sampledPixels: 0,
             classifiedCoverPercent: 50,
           })
           return
         }
 
+        // Médias dos índices (VARI/GLI já em -1..1; ExG/TGI em escala bruta DN)
         const avgVari = Number((sumVari / validPixels).toFixed(4))
-        const avgExg = Number((sumExg / validPixels).toFixed(2))
+        const avgExgBruto = sumExgBruto / validPixels
         const avgGli = Number((sumGli / validPixels).toFixed(4))
-        const avgTgi = Number((sumTgi / validPixels).toFixed(2))
+        const avgTgiBruto = sumTgiBruto / validPixels
         const coverPercent = Number(((greenCoverPixels / validPixels) * 100).toFixed(1))
 
         resolve({
           vari: avgVari,
-          exg: avgExg,
+          // ExG/TGI normalizados para -1..1 com as MESMAS faixas do backend
+          exg: normalizarIndiceBruto(avgExgBruto, EXG_MIN_BRUTO, EXG_MAX_BRUTO),
           gli: avgGli,
-          tgi: avgTgi,
+          tgi: normalizarIndiceBruto(avgTgiBruto, TGI_MIN_BRUTO, TGI_MAX_BRUTO),
+          exgBruto: Number(avgExgBruto.toFixed(2)),
+          tgiBruto: Number(avgTgiBruto.toFixed(2)),
           sampledPixels: validPixels,
           classifiedCoverPercent: coverPercent,
         })
