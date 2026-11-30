@@ -119,6 +119,15 @@ def aplicar_texto_como_texto(settings):
             pass  # build antigo sem textRenderFormat: usa o padrão
     return settings
 
+# Política de inserção do QComboBox editável (combo de cultura, v1.3.0):
+# no Qt6/QGIS 4 o enum é escoped (QComboBox.InsertPolicy.InsertAtTop) e o
+# nome curto "QComboBox.InsertAtTop" não existe; no Qt5/QGIS 3.x é o
+# contrário. Resolvido uma vez aqui, como os demais enums.
+POLICY_INSERIR_NO_TOPO = _resolver(
+    (QtWidgets.QComboBox, "InsertPolicy.InsertAtTop"),
+    (QtWidgets.QComboBox, "InsertAtTop"),
+)
+
 # Renderização e geometria
 RAMPA_DISCRETA = _resolver(
     (_QgsColorRampShader, "Type.Discrete"),

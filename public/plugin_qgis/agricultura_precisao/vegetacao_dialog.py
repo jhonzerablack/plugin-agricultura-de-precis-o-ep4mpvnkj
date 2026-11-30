@@ -32,6 +32,7 @@ from .camadas_resultado import nova_pasta_execucao, pasta_resultados
 from .estatisticas_vegetacao import estatisticas_completas_indice
 from .historico import listar_voos, registrar_voo, rotulo_voo
 from .mapa_calor import ROTULOS_INDICES, gerar_mapas_calor as gerar_mapas, ler_array_indice
+from .qt_compat import POLICY_INSERIR_NO_TOPO
 from .relatorio_vegetacao import (
     gerar_relatorio_comparativo,
     gerar_relatorio_vegetacao,
@@ -125,7 +126,10 @@ class SecaoVegetacao(QtWidgets.QWidget):
         self.combo_cultura.addItem("— sem cultura definida —", None)
         for cultura in CULTURAS_SUGERIDAS:
             self.combo_cultura.addItem(cultura, cultura)
-        self.combo_cultura.setInsertPolicy(QtWidgets.QComboBox.InsertAtTop)
+        # Política de inserção via qt_compat (QComboBox.InsertAtTop curto não
+        # existe no Qt6/QGIS 4 — AttributeError que impedia a aba de abrir).
+        if POLICY_INSERIR_NO_TOPO is not None:
+            self.combo_cultura.setInsertPolicy(POLICY_INSERIR_NO_TOPO)
 
         self.combo_estagio = QtWidgets.QComboBox()
         self.combo_estagio.addItem("— não informado —", None)
