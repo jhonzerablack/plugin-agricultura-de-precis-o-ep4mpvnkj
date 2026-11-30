@@ -58,6 +58,10 @@ export const ARQUIVOS_PLUGIN: ArquivoPlugin[] = [
     url: '/plugin_qgis/agricultura_precisao/relatorio_tabela.py',
   },
   {
+    pathInZip: 'agricultura_precisao/estatisticas_vegetacao.py',
+    url: '/plugin_qgis/agricultura_precisao/estatisticas_vegetacao.py',
+  },
+  {
     pathInZip: 'agricultura_precisao/indices.py',
     url: '/plugin_qgis/agricultura_precisao/indices.py',
   },
@@ -210,6 +214,7 @@ export async function generateClientSidePluginZip(): Promise<Blob> {
     'agricultura_precisao/historico.py',
     'agricultura_precisao/relatorio_vegetacao.py',
     'agricultura_precisao/relatorio_tabela.py',
+    'agricultura_precisao/estatisticas_vegetacao.py',
     'agricultura_precisao/metadata.txt',
   ]
 

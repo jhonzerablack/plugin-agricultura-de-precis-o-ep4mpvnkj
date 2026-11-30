@@ -29,6 +29,7 @@ from qgis.PyQt import QtWidgets
 from qgis.core import QgsProject, QgsRasterLayer
 
 from .camadas_resultado import nova_pasta_execucao, pasta_resultados
+from .estatisticas_vegetacao import estatisticas_completas_indice
 from .historico import listar_voos, registrar_voo, rotulo_voo
 from .mapa_calor import ROTULOS_INDICES, gerar_mapas_calor as gerar_mapas, ler_array_indice
 from .relatorio_vegetacao import (
@@ -51,6 +52,11 @@ class SecaoVegetacao(QtWidgets.QWidget):
         # Última geração: {chave_indice: camada_raster} e médias normalizadas
         self.ultimos_mapas = {}
         self.medias_indices = {}
+        # Estatísticas completas por índice (média/mín/máx/desvio + % e ha
+        # por faixa de vigor) — alimentam o relatório de vegetação
+        self.estatisticas_indices = {}
+        self.faixas_por_indice = {}
+        self.area_total_ha = None
         self._montar_ui()
         self.atualizar_voos()
 
@@ -234,6 +240,9 @@ class SecaoVegetacao(QtWidgets.QWidget):
 
         self.ultimos_mapas = {}
         self.medias_indices = {}
+        self.estatisticas_indices = {}
+        self.faixas_por_indice = {}
+        self.area_total_ha = None
         for chave in marcados:
             rotulo = ROTULOS_INDICES.get(chave, chave.upper())
             for cam in camadas:
@@ -245,6 +254,29 @@ class SecaoVegetacao(QtWidgets.QWidget):
                         float(np.mean(validos)) if validos.size else None
                     )
                     break
+
+        # Estatísticas completas (média/mín/máx/desvio + área por faixa de
+        # vigor) por índice — alimentam a tabela nova do relatório de
+        # vegetação. Falha aqui não derruba o mapa de calor.
+        try:
+            for chave in marcados:
+                self.estatisticas_indices[chave] = estatisticas_completas_indice(
+                    valores.get(chave), raster_layer=raster, extent_tupla=extent_tupla
+                )
+            self.faixas_por_indice = {
+                chave: (dados or {}).get("faixas", [])
+                for chave, dados in self.estatisticas_indices.items()
+            }
+            totais = [
+                (d or {}).get("area_total_ha")
+                for d in self.estatisticas_indices.values()
+                if (d or {}).get("area_total_ha") is not None
+            ]
+            self.area_total_ha = totais[0] if totais else None
+        except Exception as exc:  # noqa: BLE001 — estatística é melhor-esforço
+            self._set_status(
+                "Status: mapa gerado, mas sem estatísticas detalhadas ({}).".format(exc)
+            )
 
         if self.ultimos_mapas:
             talha = self.dlg.txt_talha.text().strip() or "Talhão sem nome"
@@ -434,6 +466,9 @@ class SecaoVegetacao(QtWidgets.QWidget):
                 pasta_saida=pasta,
                 formato=formato,
                 crs_authid=crs_authid,
+                estatisticas=self.estatisticas_indices.get(indice),
+                faixas_vigor=self.faixas_por_indice.get(indice, []),
+                area_total_ha=self.area_total_ha,
             )
         except Exception as exc:  # noqa: BLE001 — mensagem ao usuário
             self._set_status("Status: falha ao exportar o relatório de vegetação.")
