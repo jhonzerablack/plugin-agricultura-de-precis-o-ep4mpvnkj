@@ -1,16 +1,27 @@
 # -*- coding: utf-8 -*-
 """
 Relatório de Vegetação e relatório comparativo (série temporal) do Plugin
-Agricultura de Precisão — v1.2.0.
+Agricultura de Precisão — v1.3.0.
 
 Reutiliza a mesma gramática visual dos relatórios de terreno
 (relatorio_mapa.py): página A4 paisagem, cabeçalho verde-campo, mapa
 emoldurado com norte e barra de escala, coluna lateral com o carimbo
 "Dados da análise", resumo e legenda da rampa, rodapé com créditos.
 
+Novidades v1.3.0 (o relatório agora mostra os detalhes do índice):
+- TABELA DE ESTATÍSTICAS por índice: mínimo, máximo, média, desvio-padrão
+  e mediana (calculadas por estatisticas_vegetacao.py e repassadas pelo
+  vegetacao_dialog.py) — além da tabela de médias dos 4 índices.
+- LEGENDA COM ÁREA: cada faixa de vigor mostra, no padrão dos relatórios
+  de terreno, "{:.1f}% da área ({:.2f} ha)".
+- RESUMO CIENTE DA CULTURA: com cultura/estágio informados no diálogo,
+  ExG/TGI negativos no início do ciclo são explicados como solo exposto
+  entre as linhas de plantio (padrão esperado), e não como estresse.
+
 Páginas geradas:
 1. "Mapa de Saúde da Vegetação — <índice>": mapa de calor do raster do
-   índice (gerado por mapa_calor.py) com legenda de faixas de vigor.
+   índice (gerado por mapa_calor.py) com legenda de faixas de vigor,
+   tabela de estatísticas e tabela de médias dos índices.
 2. Comparativo entre dois voos: dois mapas lado a lado (mesma talha,
    datas escolhidas do histórico) + tabela com os 4 índices nas duas
    datas e a variação (seta ↑/↓, verde = melhora / vermelho = piora).
@@ -62,17 +73,45 @@ FAIXAS_VIGOR = [
 ]
 
 
-def _entradas_legenda_indice():
-    """Amostras de cor com as faixas de valor do índice (-1 a 1)."""
+def _texto_faixa_valor(lo, hi):
+    if lo == -1.0:
+        return "menor que {:.2f}".format(hi)
+    if hi > 1.0:
+        return "{:.2f} ou mais".format(lo)
+    return "{:.2f} a {:.2f}".format(lo, hi)
+
+
+def _entradas_legenda_indice(faixas_vigor=None):
+    """Amostras de cor da legenda, com área por faixa quando disponível.
+
+    faixas_vigor: saída de estatisticas_vegetacao.area_por_faixa_vigor()
+    (lista de dicts com "nome", "percentual", "area_ha"). Com ela, cada
+    faixa mostra "{:.1f}% da área ({:.2f} ha)" — mesmo padrão da legenda
+    dos relatórios de declividade. Sem ela, mostra a faixa de valores.
+    """
+    por_nome = {}
+    for f in faixas_vigor or []:
+        try:
+            por_nome[str(f.get("nome", ""))] = f
+        except AttributeError:
+            continue
+
     entradas = []
     for lo, hi, rotulo, cor in FAIXAS_VIGOR:
-        if lo == -1.0:
-            faixa = "menor que {:.2f}".format(hi)
-        elif hi > 1.0:
-            faixa = "{:.2f} ou mais".format(lo)
+        dados = por_nome.get(rotulo)
+        if dados is not None:
+            pct = dados.get("percentual")
+            area_ha = dados.get("area_ha")
+            if pct is not None:
+                if area_ha is not None:
+                    detalhe = "{:.1f}% da área ({:.2f} ha)".format(pct, area_ha)
+                else:
+                    detalhe = "{:.1f}% da área".format(pct)
+            else:
+                detalhe = _texto_faixa_valor(lo, hi)
         else:
-            faixa = "{:.2f} a {:.2f}".format(lo, hi)
-        entradas.append((rotulo, cor, faixa))
+            detalhe = _texto_faixa_valor(lo, hi)
+        entradas.append((rotulo, cor, detalhe))
     return entradas
 
 
@@ -91,13 +130,8 @@ def _entradas_com_percentual(layout, entradas, x, y, w):
 
 
 def _interpretacao(indice, valor):
-    """Frase de resumo do mapa (média do índice normalizado -1..1)."""
+    """Frase de leitura da média do índice (sem contexto de cultura)."""
     rotulo = ROTULOS_INDICES.get(indice, indice.upper())
-    if valor is None:
-        return (
-            "Média do {} indisponível: calcule os índices antes de gerar o "
-            "relatório de vegetação.".format(rotulo)
-        )
     if valor >= 0.30:
         leitura = "predomínio de vigor ótimo — vegetação fotossinteticamente ativa em quase toda a área."
     elif valor >= 0.15:
@@ -108,21 +142,110 @@ def _interpretacao(indice, valor):
         leitura = "vigor baixo predominante — recomenda-se vistoria de campo nas áreas vermelhas."
     else:
         leitura = "vigor muito baixo — grande parte da área com estresse; priorize a vistoria imediata."
-    return (
-        "Média do {}: {:.4f} (escala -1 a 1). {}".format(rotulo, valor, leitura)
+    return "{}".format(leitura)
+
+
+def _resumo_ciente_cultura(indice, valor, cultura=None, estagio=None):
+    """Resumo interpretativo ciente da cultura e do estágio (v1.3.0).
+
+    Num talhão de "Soja" em estágio inicial, ExG/TGI negativos são
+    explicados como solo exposto entre as linhas de plantio (padrão
+    esperado no fechamento do dossel), e não como alerta de estresse.
+    Sem cultura definida, cai no texto genérico atual (_interpretacao).
+    """
+    rotulo = ROTULOS_INDICES.get(indice, indice.upper())
+    if valor is None:
+        return (
+            "Média do {} indisponível: calcule os índices antes de gerar o "
+            "relatório de vegetação.".format(rotulo)
+        )
+
+    base = "Média do {}: {:.4f} (escala -1 a 1).".format(rotulo, valor)
+    if not cultura:
+        return "{} {}".format(base, _interpretacao(indice, valor))
+
+    estagio_txt = (estagio or "não informado").strip()
+    cabeca = "Cultura: {} · estágio {}. {}".format(cultura, estagio_txt, base)
+
+    negativo = valor < -0.05
+    fase_inicial = "inicial" in estagio_txt.lower()
+
+    if indice in ("exg", "tgi") and negativo and fase_inicial:
+        return (
+            cabeca + " Média negativa esperada nesta fase: com o dossel ainda em "
+            "fechamento, o solo exposto entre as linhas de plantio puxa o índice "
+            "para baixo — padrão típico do início do ciclo, e NÃO alerta de "
+            "estresse. Acompanhe os próximos voos: o índice deve subir com o "
+            "crescimento da cultura."
+        )
+    if indice in ("exg", "tgi") and negativo:
+        return (
+            cabeca + " Média negativa indica predomínio de solo exposto ou "
+            "vegetação esparsa; no estágio {} verifique se é falha de plantio, "
+            "desfolha ou estresse hídrico.".format(estagio_txt.lower())
+        )
+    return "{} {}".format(cabeca, _interpretacao(indice, valor))
+
+
+def _linha_5(layout, x, y, w, celulas, negrito=False):
+    """Linha de tabela com 5 células (estatísticas: mín/máx/média/desvio/mediana)."""
+    larguras = (w * 0.20, w * 0.20, w * 0.20, w * 0.20, w * 0.20)
+    xs = (
+        x,
+        x + larguras[0],
+        x + larguras[0] + larguras[1],
+        x + larguras[0] + larguras[1] + larguras[2],
+        x + larguras[0] + larguras[1] + larguras[2] + larguras[3],
     )
+    for i, texto in enumerate(celulas):
+        rot = _rotulo(layout, str(texto), 7.5, "#222222", negrito=negrito)
+        _posicionar(rot, xs[i], y, larguras[i], 5)
 
 
-def _linhas_carimbo_vegetacao(talhao, raster_nome, data_voo, media, agora, crs_authid=None):
+def _tabela_estatisticas_indice(layout, estatisticas, x, y, w):
+    """Tabela com mín/máx/média/desvio-padrão/mediana do índice (v1.3.0).
+
+    estatisticas: dict de estatisticas_vegetacao.estatisticas_indice()
+    ({"minimo", "maximo", "media", "desvio", "mediana", "pixels"}).
+    """
+    _montar_tabela(layout, x, y, w, "Estatísticas do índice (escala -1 a 1)")
+    yy = y + 6.5
+    _linha_5(
+        layout, x, yy, w,
+        ("Mín", "Máx", "Média", "Desvio-padrão", "Mediana"),
+        negrito=True,
+    )
+    yy += 5.5
+
+    def _fmt(chave):
+        v = estatisticas.get(chave)
+        return "{:.4f}".format(v) if isinstance(v, (int, float)) else "—"
+
+    _linha_5(
+        layout, x, yy, w,
+        (_fmt("minimo"), _fmt("maximo"), _fmt("media"), _fmt("desvio"), _fmt("mediana")),
+    )
+    return yy + 5.5
+
+
+def _linhas_carimbo_vegetacao(
+    talhao, raster_nome, data_voo, media, agora, crs_authid=None, area_total_ha=None,
+    cultura=None, estagio=None,
+):
     linhas = [
         "Ortomosaico: {}".format(raster_nome or "—"),
         "Talhão: {}".format(talhao or "—"),
+        "Cultura: {}".format(
+            "{} (estágio {})".format(cultura, estagio) if cultura else "—"
+        ),
         "Data do voo: {}".format(data_voo or "—"),
         "CRS: {}".format(crs_authid or "—"),
-        "Gerado em: {}".format(agora),
     ]
     if media is not None:
-        linhas.insert(4, "Média do índice: {:.4f}".format(media))
+        linhas.append("Média do índice: {:.4f}".format(media))
+    if area_total_ha:
+        linhas.append("Área analisada: {:.2f} ha".format(area_total_ha))
+    linhas.append("Gerado em: {}".format(agora))
     return linhas
 
 
@@ -189,6 +312,11 @@ def gerar_relatorio_vegetacao(
     formato="png",
     medias_indices=None,
     crs_authid=None,
+    estatisticas=None,
+    faixas_vigor=None,
+    area_total_ha=None,
+    cultura=None,
+    estagio_cultural=None,
 ):
     """Gera o relatório "Mapa de Saúde da Vegetação — <índice>".
 
@@ -201,6 +329,14 @@ def gerar_relatorio_vegetacao(
                    a tabela do relatório).
     crs_authid:    CRS do ortomosaico de origem (ex.: "EPSG:31982"); sem ele
                    usa o CRS da própria camada do mapa.
+    estatisticas:  dict de estatisticas_vegetacao.estatisticas_indice()
+                   (mín/máx/média/desvio/mediana — alimenta a tabela v1.3.0).
+    faixas_vigor:  lista de estatisticas_vegetacao.area_por_faixa_vigor()
+                   (percentual + hectares por faixa — alimenta a legenda).
+    area_total_ha: área total analisada em hectares (carimbo).
+    cultura:       cultura cadastrada da talha / escolhida no diálogo
+                   (ex.: "Soja") — deixa o resumo ciente do estágio.
+    estagio_cultural: estágio da lavoura ("Inicial", "Pleno", ...).
     formato:       "png", "jpg" ou "pdf".
     """
     if camada_mapa is None:
@@ -228,24 +364,30 @@ def gerar_relatorio_vegetacao(
     layout = _nova_pagina_a4_paisagem("Relatório de vegetação — " + rotulo)
     _adicionar_cabecalho(layout, titulo, subtitulo)
 
-    # Mapa mais curto (antes ia até y=180): deixa folga entre a barra de
-    # escala (logo abaixo do mapa) e a tabela de médias / rodapé — no PDF
-    # os rótulos da escala ("0 100 200 300...") encostavam no título
-    # "Médias dos índices nesta sessão".
-    x_mapa, y_mapa, w_mapa, h_mapa = 10, 24, 190, 136
+    # Layout v1.3.0 (nada se sobrepõe na página A4 paisagem):
+    # - mapa 24..152 no lado esquerdo (x=10, w=190), barra de escala 155..167;
+    # - tabela de ESTATÍSTICAS do índice abaixo da escala (170..187);
+    # - tabela de MÉDIAS dos 4 índices à direita (abaixo da legenda);
+    # - coluna direita (x=206): carimbo → resumo → legenda → estatísticas;
+    # - rodapé em 200..210 (faixa própria, sem contato com os blocos).
+    x_mapa, y_mapa, w_mapa, h_mapa = 10, 24, 190, 128
     extent_final = _extensao_valida(extent, camada_mapa)
     mapa = _criar_mapa(layout, [camada_mapa], extent_final, x_mapa, y_mapa, w_mapa, h_mapa)
     _adicionar_norte(layout, x_mapa + w_mapa - 18, y_mapa + 4)
     _adicionar_escala(layout, mapa, x_mapa + 4, y_mapa + h_mapa + 3, w=70, h=12)
 
-    # Tabela com as médias dos 4 índices (abaixo da barra de escala, antes
-    # do rodapé) — título em y=182, abaixo dos rótulos da escala (163+12=175)
-    medias = medias_indices if isinstance(medias_indices, dict) else {}
-    if media_indice is not None:
-        medias = dict(medias)
-        medias.setdefault(indice, media_indice)
-    if medias:
-        _tabela_medias(layout, medias, 10, y_mapa + h_mapa + 22, w_mapa)
+    # Tabela de estatísticas do índice (mín/máx/média/desvio/mediana) abaixo
+    # da barra de escala (que termina em y=167; rodapé começa em 200)
+    if isinstance(estatisticas, dict) and estatisticas:
+        _tabela_estatisticas_indice(layout, estatisticas, 10, y_mapa + h_mapa + 18, w_mapa)
+    else:
+        # Sem estatísticas calculadas, mantém a tabela de médias no lugar
+        medias = medias_indices if isinstance(medias_indices, dict) else {}
+        if media_indice is not None:
+            medias = dict(medias)
+            medias.setdefault(indice, media_indice)
+        if medias:
+            _tabela_medias(layout, medias, 10, y_mapa + h_mapa + 18, w_mapa)
 
     x_col = 206
     w_col = LARGURA_PAGINA - x_col - 10
@@ -253,22 +395,37 @@ def gerar_relatorio_vegetacao(
     linhas = _linhas_carimbo_vegetacao(
         talhao, raster_nome, data_voo, media_indice, agora,
         crs_authid=_crs_da_camada(camada_mapa, crs_authid),
+        area_total_ha=area_total_ha,
+        cultura=cultura, estagio=estagio_cultural,
     )
     _adicionar_carimbo(layout, linhas, x_col, 24, w_col)
     yy = 24 + 7 + 6 * len(linhas)
 
     rot_resumo = _rotulo(layout, "Resumo", 9.5, COR_HEADER, negrito=True)
     _posicionar(rot_resumo, x_col, yy + 2, w_col, 6)
-    rot_texto = _rotulo(layout, _interpretacao(indice, media_indice), 8, "#333333")
+    rot_texto = _rotulo(
+        layout,
+        _resumo_ciente_cultura(indice, media_indice, cultura, estagio_cultural),
+        8, "#333333",
+    )
     _posicionar(rot_texto, x_col, yy + 9, w_col, 26)
     yy = yy + 9 + 26
 
     _adicionar_titulo_legenda(
         layout, "Legenda — Vigor da vegetação ({})".format(rotulo), x_col, yy + 2, w_col
     )
-    _entradas_com_percentual(
-        layout, _entradas_legenda_indice(), x_col, yy + 9, w_col
+    fim_legenda = _entradas_com_percentual(
+        layout, _entradas_legenda_indice(faixas_vigor), x_col, yy + 9, w_col
     )
+
+    # Tabela de médias dos 4 índices na coluna direita (abaixo da legenda —
+    # a esquerda fica com as estatísticas detalhadas do índice escolhido)
+    medias = medias_indices if isinstance(medias_indices, dict) else {}
+    if media_indice is not None:
+        medias = dict(medias)
+        medias.setdefault(indice, media_indice)
+    if medias and isinstance(estatisticas, dict) and estatisticas:
+        _tabela_medias(layout, medias, x_col, fim_legenda + 4, w_col)
 
     _adicionar_rodape(
         layout,

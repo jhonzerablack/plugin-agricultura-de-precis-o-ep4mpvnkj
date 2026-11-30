@@ -94,7 +94,7 @@ export default function DownloadPlugin() {
     },
     {
       nome: 'vegetacao_dialog.py',
-      desc: 'Seção 4 da aba Índices: mapa de calor, comparação de voos e relatórios (v1.2.0)',
+      desc: 'Seção 4 da aba Índices: mapa de calor, comparação de voos, estatísticas e relatórios (v1.3.0)',
     },
     {
       nome: 'mapa_calor.py',
@@ -234,7 +234,7 @@ export default function DownloadPlugin() {
         </CardContent>
       </Card>
 
-      {/* Novidades da v1.2.0 — mapa de calor, comparação de voos e relatório de vegetação */}
+      {/* Novidades da v1.3.0 — estatísticas, legenda com hectares e resumo ciente da cultura */}
       <Card className="border-emerald-600/30 bg-emerald-600/5">
         <CardHeader>
           <CardTitle className="text-lg flex items-center gap-2">
@@ -268,8 +268,11 @@ export default function DownloadPlugin() {
             <strong className="text-foreground">
               Exportar Relatório de Vegetação (PDF/PNG):
             </strong>{' '}
-            PDF ou imagem (PNG/JPG) do "Mapa de Saúde da Vegetação" do índice escolhido, com média
-            do índice, legenda, barra de escala e carimbo de dados.
+            PDF ou imagem (PNG/JPG) do "Mapa de Saúde da Vegetação" do índice escolhido, com tabela
+            de estatísticas por índice (mínimo, máximo, média, desvio-padrão e mediana), legenda com
+            % da área e hectares por faixa de vigor, resumo interpretativo ciente da cultura e
+            estágio (ex.: ExG/TGI negativos no início do ciclo = solo exposto entre linhas), barra
+            de escala e carimbo de dados.
           </p>
         </CardContent>
       </Card>

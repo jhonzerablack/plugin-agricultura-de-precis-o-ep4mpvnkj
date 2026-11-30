@@ -8,7 +8,7 @@
 // O download busca os arquivos pela URL de mesma origem (/plugin_qgis/…),
 // monta o ZIP (Store) 100% client-side e devolve um Blob.
 
-export const VERSAO_PLUGIN = '1.2.0'
+export const VERSAO_PLUGIN = '1.3.0'
 
 export interface ArquivoPlugin {
   pathInZip: string
@@ -201,7 +201,7 @@ export function montarZip(arquivos: { pathInZip: string; bytes: Uint8Array }[]):
 /**
  * Busca todos os arquivos reais do plugin e devolve o zip pronto.
  * Garante que os módulos Python dos recursos Análise de Terreno e Vegetação
- * (v1.2.0) estejam presentes e não vazios antes de montar o pacote.
+ * (v1.3.0) estejam presentes e não vazios antes de montar o pacote.
  */
 export async function generateClientSidePluginZip(): Promise<Blob> {
   const obrigatorios = [

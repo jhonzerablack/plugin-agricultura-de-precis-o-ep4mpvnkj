@@ -1,4 +1,4 @@
-# Plugin Agricultura de Precisão para QGIS 3.x / 4.x (v1.2.0)
+# Plugin Agricultura de Precisão para QGIS 3.x / 4.x (v1.3.0)
 
 Este plugin tem **dois módulos**:
 
@@ -9,6 +9,13 @@ Este plugin tem **dois módulos**:
 
 ## Módulo 1 — Índices de Vegetação Calculados:
 
+> **Novo na v1.3.0**: o relatório de vegetação agora mostra os detalhes do
+> índice — tabela de estatísticas (mínimo, máximo, média, desvio-padrão e
+> mediana), legenda com % da área e hectares por faixa de vigor e resumo
+> interpretativo ciente da cultura e do estágio (em talhão de soja em estágio
+> inicial, ExG/TGI negativos são explicados como solo exposto entre as linhas
+> de plantio, e não como alerta de estresse).
+>
 > **Novo na v1.2.0**: a aba **Índices de Vegetação** ganhou a seção
 > **"4. Mapas de Calor, Comparação de Voos e Relatórios"**, com três botões novos:
 > 1. **Gerar Mapa de Calor do Índice Selecionado** — raster colorido

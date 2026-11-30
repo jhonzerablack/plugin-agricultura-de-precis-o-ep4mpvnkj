@@ -49,7 +49,7 @@ from .qt_compat import (
     aplicar_texto_como_texto,
 )
 
-VERSAO_PLUGIN = "1.2.0"
+VERSAO_PLUGIN = "1.3.0"
 COR_HEADER = "#2e5d34"  # verde-campo do cabeçalho
 COR_SUAVE = "#5a6b5d"   # cinza-esverdeado dos textos auxiliares
 CREDITOS = "Plugin Agricultura de Precisão v{} · Classes de relevo Embrapa".format(VERSAO_PLUGIN)

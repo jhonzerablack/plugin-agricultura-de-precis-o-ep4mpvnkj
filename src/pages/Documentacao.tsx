@@ -65,7 +65,7 @@ export default function Documentacao() {
       exg: parseFloat(testExg) || 0.6,
       gli: parseFloat(testGli) || 0.35,
       tgi: parseFloat(testTgi) || 0.5,
-      versao_plugin: '1.2.0',
+      versao_plugin: '1.3.0',
       raster_nome: 'simulacao_qgis_rgb.tif',
       detalhes: {
         origem: 'Simulador HTTP da Documentação',
@@ -333,7 +333,7 @@ export default function Documentacao() {
                 <div className="rounded-lg border p-4 space-y-2">
                   <h3 className="font-semibold text-sm flex items-center gap-2">
                     <Flame className="size-4 text-emerald-600" aria-hidden="true" />
-                    6. Mapa de calor, comparação de voos e relatório de vegetação (v1.2.0)
+                    6. Mapa de calor, comparação de voos e relatório de vegetação (v1.3.0)
                   </h3>
                   <p className="text-xs text-muted-foreground leading-relaxed">
                     Ainda na aba <strong>"Índices de Vegetação"</strong>, a seção{' '}
@@ -446,7 +446,7 @@ export default function Documentacao() {
                     Passo 1 — Selecione o MDE na aba "Análise de Terreno"
                   </h3>
                   <p className="text-xs text-muted-foreground leading-relaxed">
-                    Instalado o plugin (versão 1.2.0 ou superior), abra-o no QGIS: a janela tem a
+                    Instalado o plugin (versão 1.3.0 ou superior), abra-o no QGIS: a janela tem a
                     aba <strong>"Análise de Terreno"</strong>. No campo{' '}
                     <strong>Raster de elevação (MDE)</strong>, selecione o GeoTIFF do MDE do talhão
                     carregado no projeto — use o botão <strong>"Atualizar Lista de Camadas"</strong>{' '}
@@ -662,7 +662,7 @@ export default function Documentacao() {
   "exg": 0.62,
   "gli": 0.35,
   "tgi": 0.55,
-  "versao_plugin": "1.2.0",
+  "versao_plugin": "1.3.0",
   "raster_nome": "ortomosaico_rgb_dji.tif"
 }`}
                   </pre>
@@ -682,7 +682,7 @@ export default function Documentacao() {
                             exg: 0.62,
                             gli: 0.35,
                             tgi: 0.55,
-                            versao_plugin: '1.2.0',
+                            versao_plugin: '1.3.0',
                             raster_nome: 'ortomosaico_rgb_dji.tif',
                           },
                           null,

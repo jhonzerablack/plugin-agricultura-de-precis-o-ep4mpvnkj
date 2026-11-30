@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-Seção "Mapas de Calor, Comparação de Voos e Relatórios" (v1.2.0) da aba
+Seção "Mapas de Calor, Comparação de Voos e Relatórios" (v1.3.0) da aba
 Índices de Vegetação do Plugin de Agricultura de Precisão.
 
 Fica em módulo próprio para manter dialog.py enxuto. Recebe o diálogo pai
@@ -39,9 +39,13 @@ from .relatorio_vegetacao import (
 
 MAX_MAPAS_EM_CACHE = 10
 
+# Culturas sugeridas no diálogo (texto livre no campo, com sugestões).
+CULTURAS_SUGERIDAS = ["Soja", "Milho", "Café", "Cana-de-açúcar", "Algodão", "Feijão", "Trigo"]
+ESTAGIOS_CULTURA = ["Inicial", "Desenvolvimento", "Pleno", "Final"]
+
 
 class SecaoVegetacao(QtWidgets.QWidget):
-    """Seção 4 da aba Índices de Vegetação (v1.2.0)."""
+    """Seção 4 da aba Índices de Vegetação (v1.3.0)."""
 
     def __init__(self, dlg, parent=None):
         super(SecaoVegetacao, self).__init__(parent)
@@ -67,7 +71,7 @@ class SecaoVegetacao(QtWidgets.QWidget):
         layout = QtWidgets.QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
 
-        caixa = QtWidgets.QGroupBox("4. Mapas de Calor, Comparação de Voos e Relatórios (v1.2.0)")
+        caixa = QtWidgets.QGroupBox("4. Mapas de Calor, Comparação de Voos e Relatórios (v1.3.0)")
         form = QtWidgets.QFormLayout()
 
         desc = QtWidgets.QLabel(
@@ -113,6 +117,22 @@ class SecaoVegetacao(QtWidgets.QWidget):
         form.addRow("", self.btn_comparar)
 
         # (c) Relatório de vegetação -----------------------------------
+        # Cultura e estágio (v1.3.0): deixam o resumo do relatório ciente do
+        # ciclo da lavoura (ExG/TGI negativos no início = solo exposto entre
+        # as linhas, e não estresse). Editável — não bloqueia o relatório.
+        self.combo_cultura = QtWidgets.QComboBox()
+        self.combo_cultura.setEditable(True)
+        self.combo_cultura.addItem("— sem cultura definida —", None)
+        for cultura in CULTURAS_SUGERIDAS:
+            self.combo_cultura.addItem(cultura, cultura)
+        self.combo_cultura.setInsertPolicy(QtWidgets.QComboBox.InsertAtTop)
+
+        self.combo_estagio = QtWidgets.QComboBox()
+        self.combo_estagio.addItem("— não informado —", None)
+        for estagio in ESTAGIOS_CULTURA:
+            self.combo_estagio.addItem(estagio, estagio)
+        self.combo_estagio.setCurrentIndex(0)
+
         self.combo_indice_rel = QtWidgets.QComboBox()
         for chave in ("vari", "exg", "gli", "tgi"):
             self.combo_indice_rel.addItem(ROTULOS_INDICES[chave], chave)
@@ -137,6 +157,13 @@ class SecaoVegetacao(QtWidgets.QWidget):
         linha_rel.addWidget(self.btn_relatorio, 1)
         form.addRow("Relatório de Vegetação:", linha_rel)
 
+        linha_cultura = QtWidgets.QHBoxLayout()
+        linha_cultura.addWidget(QtWidgets.QLabel("Cultura:"))
+        linha_cultura.addWidget(self.combo_cultura, 1)
+        linha_cultura.addWidget(QtWidgets.QLabel("Estágio:"))
+        linha_cultura.addWidget(self.combo_estagio, 1)
+        form.addRow("Cultura e estágio (para o resumo do relatório):", linha_cultura)
+
         caixa.setLayout(form)
         layout.addWidget(caixa)
         layout.addStretch(1)
@@ -148,6 +175,26 @@ class SecaoVegetacao(QtWidgets.QWidget):
         lbl = getattr(self.dlg, "lbl_status", None)
         if lbl is not None:
             lbl.setText(texto)
+
+    def _cultura_escolhida(self):
+        """Cultura digitada/escolhida no diálogo (None quando 'sem cultura')."""
+        try:
+            cultura = self.combo_cultura.currentData()
+        except Exception:
+            cultura = None
+        if isinstance(cultura, str) and cultura.strip():
+            return cultura.strip()
+        return None
+
+    def _estagio_escolhido(self):
+        """Estágio escolhido no diálogo (None quando 'não informado')."""
+        try:
+            estagio = self.combo_estagio.currentData()
+        except Exception:
+            estagio = None
+        if isinstance(estagio, str) and estagio.strip():
+            return estagio.strip()
+        return None
 
     def _extensao_tupla(self, camada):
         ext = camada.extent()
@@ -454,6 +501,11 @@ class SecaoVegetacao(QtWidgets.QWidget):
             if raster_origem is not None and raster_origem.crs().isValid():
                 crs_authid = raster_origem.crs().authid()
 
+            # estatisticas_indices guarda o dict COMPLETO de
+            # estatisticas_completas_indice(); o relatório espera o dict
+            # plano (mín/máx/média/desvio/mediana) em "estatisticas".
+            dados_completos = self.estatisticas_indices.get(indice) or {}
+
             arquivos = gerar_relatorio_vegetacao(
                 camada_mapa=camada,
                 extent=self._extensao_tupla(camada),
@@ -466,9 +518,11 @@ class SecaoVegetacao(QtWidgets.QWidget):
                 pasta_saida=pasta,
                 formato=formato,
                 crs_authid=crs_authid,
-                estatisticas=self.estatisticas_indices.get(indice),
+                estatisticas=(dados_completos or {}).get("estatisticas"),
                 faixas_vigor=self.faixas_por_indice.get(indice, []),
                 area_total_ha=self.area_total_ha,
+                cultura=self._cultura_escolhida(),
+                estagio_cultural=self._estagio_escolhido(),
             )
         except Exception as exc:  # noqa: BLE001 — mensagem ao usuário
             self._set_status("Status: falha ao exportar o relatório de vegetação.")

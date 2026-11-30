@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
 """
-Estatísticas de vigor por faixa (v1.2.0) — usadas pelo relatório de
-vegetação para mostrar, além da média, mínimo/máximo/desvio-padrão do
-índice e a área (% e hectares) de cada faixa de vigor, no mesmo estilo
-dos relatórios de terreno ("{:.1f}% da área ({:.2f} ha)").
+Estatísticas de vigor por faixa (v1.3.0) — usadas pelo relatório de
+vegetação para mostrar, além da média, mínimo/máximo/desvio-padrão/
+mediana do índice e a área (% e hectares) de cada faixa de vigor, no
+mesmo estilo dos relatórios de terreno ("{:.1f}% da área ({:.2f} ha)").
 
 As faixas são as MESMAS da legenda do relatório e da rampa do mapa de
 calor (mapa_calor.py.FAIXAS_VIGOR): vermelho → amarelo → verde =
@@ -31,7 +31,7 @@ LIMITES_FAIXAS = [(-1.0, -0.30), (-0.30, -0.05), (-0.05, 0.15), (0.15, 0.30), (0
 
 
 def estatisticas_indice(array):
-    """Média, mínimo, máximo e desvio-padrão do índice (-1..1).
+    """Média, mínimo, máximo, desvio-padrão e mediana do índice (-1..1).
 
     Ignora NaN (borda/nodata do ortomosaico). Retorna None quando não há
     pixels válidos.
@@ -47,6 +47,7 @@ def estatisticas_indice(array):
         "minimo": float(np.min(validos)),
         "maximo": float(np.max(validos)),
         "desvio": float(np.std(validos)),
+        "mediana": float(np.median(validos)),
         "pixels": int(validos.size),
     }
 
