@@ -10,6 +10,12 @@ qt_compat.criar_raster_shader() (compatível com QGIS 3.x/Qt5 e 4.x/Qt6).
 
 Arquivos são gravados na SUBPASTA de execução (nova_pasta_execucao),
 mesmo padrão da Análise de Terreno — nunca sobrescreve arquivo aberto.
+
+v1.3.0: recriar_mapa_de_array() — regenera o GeoTIFF do mapa de calor a
+partir do array de índice guardado no cache da sessão, sem precisar do
+ortomosaico de origem. É o caminho usado quando o QGIS já destruiu a
+camada raster antiga do cache (camada fechada/removida/projeto
+recarregado) e o comparativo entre voos precisa do mapa de novo.
 """
 
 import os
@@ -23,6 +29,7 @@ from qgis.core import (
 )
 from qgis.PyQt.QtGui import QColor
 
+from .camadas_vivas import camada_viva
 from .qt_compat import (
     RAMPA_DISCRETA,
     criar_item_rampa,
@@ -161,6 +168,58 @@ def gerar_mapas_calor(raster_layer, valores_indices, arrays_indices, extent_tupl
         camadas.append(camada)
 
     return camadas, erros
+
+
+def recriar_mapa_de_array(
+    chave_indice, array, extent_tupla, pasta_execucao, nome_camada=None, authid=""
+):
+    """Regenera o mapa de calor do índice a partir do array guardado (v1.3.0).
+
+    Caminho do comparativo quando a camada raster do cache morreu (fechada,
+    removida ou projeto recarregado): o array amostrado do índice continua
+    no cache da sessão, então basta regravar o GeoTIFF (em subpasta nova,
+    como toda execução) e recarregar a camada — sem tocar no ortomosaico
+    de origem e sem o erro "wrapped C/C++ object has been deleted".
+
+    Retorna (QgsRasterLayer, "") ou (None, motivo_em_português).
+    """
+    rotulo = ROTULOS_INDICES.get(str(chave_indice), str(chave_indice).upper())
+    chave_indice = str(chave_indice)
+    if array is None:
+        return None, "sem valores do índice {} guardados nesta sessão".format(rotulo)
+    try:
+        arr = np.asarray(array, dtype=np.float32)
+    except Exception:
+        return None, "valores do índice {} corrompidos no cache da sessão".format(rotulo)
+    if arr.ndim != 2 or arr.shape[0] < 1 or arr.shape[1] < 1:
+        return None, "valores do índice {} vazios no cache da sessão".format(rotulo)
+    if not extent_tupla or len(extent_tupla) != 4:
+        return None, "sem a extensão geográfica do voo no cache da sessão"
+
+    try:
+        xmin, ymin, xmax, ymax = (float(v) for v in extent_tupla)
+    except (TypeError, ValueError):
+        return None, "extensão geográfica do voo inválida no cache da sessão"
+    if xmax <= xmin or ymax <= ymin:
+        return None, "extensão geográfica do voo inválida no cache da sessão"
+
+    os.makedirs(pasta_execucao, exist_ok=True)
+    caminho = os.path.join(pasta_execucao, "mapa_calor_{}.tif".format(chave_indice))
+    ok, erro = _gravar_tiff(caminho, arr, (xmin, ymin, xmax, ymax), authid or "")
+    if not ok:
+        return None, "falha ao gravar o GeoTIFF do índice {}: {}".format(rotulo, erro)
+
+    camada = QgsRasterLayer(
+        caminho, nome_camada or ("Mapa de calor — {}".format(rotulo))
+    )
+    if not camada.isValid():
+        return None, "GeoTIFF do índice {} criado, mas inválido no QGIS".format(rotulo)
+    try:
+        aplicar_estilo_mapa_calor(camada)
+        camada.setName(nome_camada or ("Mapa de calor — {}".format(rotulo)))
+    except Exception as exc:
+        return None, "falha ao aplicar a rampa de cores no índice {} ({})".format(rotulo, exc)
+    return camada, ""
 
 
 def ler_array_indice(raster_layer, chave_indice, red_band, green_band, blue_band, amostra=400):

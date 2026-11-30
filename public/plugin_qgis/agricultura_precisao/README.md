@@ -30,8 +30,15 @@ Este plugin tem **dois módulos**:
 >    "Mapa de Saúde da Vegetação" do índice escolhido, com legenda, escala e
 >    carimbo de dados.
 > A comparação entre voos usa os mapas de calor guardados **na sessão** (enquanto
-> o QGIS estiver aberto): se o QGIS for fechado entre voos, gere o mapa de calor
-> de cada voo novamente antes de comparar — o plugin avisa quando faltar mapa.
+> o QGIS estiver aberto). Novo na v1.3.0: se o QGIS destruir uma camada de mapa
+> de calor antiga (fechada, removida do painel ou projeto recarregado), o
+> comparativo **regenera o mapa a partir dos dados guardados** na sessão (valores
+> dos índices + extensão + CRS de cada voo) em vez de falhar — e, sem dados
+> suficientes, mostra um aviso claro pedindo para gerar o mapa de calor daquele
+> voo de novo (nunca o erro cru "wrapped C/C++ object has been deleted").
+> Se o QGIS for fechado por completo (histórico da sessão perdido), gere o mapa
+> de calor de cada voo novamente antes de comparar — o plugin avisa quando
+> faltar mapa.
 
 1. **VARI (Visible Atmospherically Resistant Index)**:
    - Fórmula: `(G - R) / (G + R - B)`

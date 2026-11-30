@@ -344,8 +344,10 @@ export default function Documentacao() {
                     <strong>"Comparar Dois Voos (Série Temporal)"</strong> abre um relatório com os
                     mapas de calor dos dois voos lado a lado e a tabela dos 4 índices nas duas
                     datas, com a variação (↑ melhora / ↓ piora) — cada cálculo bem-sucedido registra
-                    o voo no histórico local (até 10 voos por sessão); se o QGIS fechar entre voos,
-                    gere o mapa de cada voo de novo antes de comparar.{' '}
+                    o voo no histórico local (até 10 voos por sessão); se uma camada antiga foi
+                    fechada ou o projeto recarregado, o plugin regenera o mapa a partir dos dados
+                    guardados na sessão — e, sem dados suficientes, pede para gerar o mapa de calor
+                    daquele voo de novo (sem erro de camada removida).{' '}
                     <strong>"Exportar Relatório de Vegetação (PDF/PNG)"</strong> grava o "Mapa de
                     Saúde da Vegetação" do índice escolhido em PDF ou imagem (PNG/JPG), com média do
                     índice, legenda, escala e carimbo de dados.

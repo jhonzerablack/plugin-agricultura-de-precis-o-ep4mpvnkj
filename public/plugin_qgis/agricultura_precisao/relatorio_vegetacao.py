@@ -53,7 +53,9 @@ from .relatorio_mapa import (
     _posicionar,
     _rotulo,
 )
+from .camadas_vivas import camada_viva
 from .relatorio_tabela import _linha_tabela, _montar_tabela
+from .mapa_calor import recriar_mapa_de_array
 
 ROTULOS_INDICES = {
     "vari": "VARI",
@@ -263,7 +265,12 @@ def _crs_da_camada(camada, crs_authid=None):
 
 
 def _extensao_valida(extent, camada):
-    """Devolve a extensão em tupla, com fallback para a da própria camada."""
+    """Devolve a extensão em tupla, com fallback para a da própria camada.
+
+    O acesso à camada é protegido: se o QGIS já destruiu o objeto C++
+    ("wrapped C/C++ object has been deleted"), a extensão passada pelo
+    cache da sessão é usada — nunca se toca na camada morta.
+    """
     try:
         if extent is not None and len(extent) == 4:
             xmin, ymin, xmax, ymax = (float(v) for v in extent)
@@ -271,8 +278,55 @@ def _extensao_valida(extent, camada):
                 return (xmin, ymin, xmax, ymax)
     except (TypeError, ValueError):
         pass
-    ext = camada.extent()
-    return (ext.xMinimum(), ext.yMinimum(), ext.xMaximum(), ext.yMaximum())
+    try:
+        ext = camada.extent()
+        return (ext.xMinimum(), ext.yMinimum(), ext.xMaximum(), ext.yMaximum())
+    except Exception:
+        raise ValueError(
+            "Extensão geográfica do voo indisponível no cache da sessão — "
+            "gere o mapa de calor novamente para exportar o relatório."
+        )
+
+
+def _mapas_ou_erro(camada1, camada2, voos, pasta_saida, indice="vari"):
+    """Valida as duas camadas do comparativo; regenera quando possível.
+
+    Camada viva → passa direto. Camada destruída pelo QGIS (fechada,
+    removida, projeto recarregado) → tenta regravar o GeoTIFF a partir do
+    array de índices guardado no cache da sessão do voo. Sem dados
+    guardados → aviso amigável em português (nunca o erro do Qt).
+    """
+    resultado = []
+    chave = _indice_comparativo(indice)
+    for posicao, camada, voo in (
+        ("do voo 1", camada1, voos[0]),
+        ("do voo 2", camada2, voos[1]),
+    ):
+        voo = voo or {}
+        if camada_viva(camada):
+            resultado.append(camada)
+            continue
+        array = (voo.get("arrays") or {}).get(chave)
+        if array is not None:
+            nova, _erro = recriar_mapa_de_array(
+                chave,
+                array,
+                voo.get("extent"),
+                pasta_saida,
+                authid=voo.get("authid"),
+            )
+            if nova is not None:
+                resultado.append(nova)
+                continue
+        raise ValueError(
+            "O mapa de calor {} não está mais disponível (a camada foi fechada "
+            "ou removida do projeto) e não há dados guardados suficientes para "
+            "regenerá-lo — gere o mapa de calor do índice {} nesse voo "
+            "novamente para comparar.".format(
+                posicao, ROTULOS_INDICES.get(chave, chave.upper())
+            )
+        )
+    return resultado[0], resultado[1]
 
 
 def _tabela_medias(layout, medias, x, y, w):
@@ -341,6 +395,15 @@ def gerar_relatorio_vegetacao(
     """
     if camada_mapa is None:
         raise ValueError("Nenhum mapa de calor disponível para compor o relatório")
+    # Guarda anti "wrapped C/C++ object has been deleted": teste ANTES de
+    # qualquer acesso à camada (isValid/extent) — se o QGIS destruiu o
+    # objeto C++, o erro sai amigável aqui, nunca como RuntimeError do Qt.
+    if not camada_viva(camada_mapa):
+        raise ValueError(
+            "O raster do mapa de calor não está mais disponível (a camada foi "
+            "fechada ou removida do projeto) — gere o mapa de calor novamente "
+            "antes de exportar o relatório."
+        )
     try:
         if not camada_mapa.isValid():
             raise ValueError(
@@ -460,6 +523,7 @@ def gerar_relatorio_comparativo(
     prefixo="relatorio_comparativo",
     formato="png",
     crs_authid=None,
+    indice="vari",
 ):
     """Gera o relatório comparativo entre dois voos.
 
@@ -467,14 +531,24 @@ def gerar_relatorio_comparativo(
                      (mapa_calor.py — cada arquivo gravado por execução).
     voos:            lista com 2 registros do histórico (mais antigo primeiro).
     formato:         "png", "jpg" ou "pdf".
+    indice:          índice dos mapas (o escolhido na aba Índices); usado
+                     também para regenerar mapas de camadas mortas.
     """
     if len(voos) < 2:
         raise ValueError("Comparativo exige dois voos no histórico")
     if camada_mapa_1 is None or camada_mapa_2 is None:
         raise ValueError(
-            "Mapas de calor ausentes para um dos voos — calcule os índices "
+            "Mapas de calor ausentes para um dos voos — gere o mapa de calor "
             "em cada voo antes de comparar."
         )
+    # Guarda anti "wrapped C/C++ object has been deleted": se alguma camada
+    # do cache já foi destruída pelo QGIS, tenta REGENERAR o mapa a partir
+    # dos arrays guardados no cache da sessão (dados do voo) — e só avisa
+    # em português quando nem assim há mapa, nunca deixando escapar o erro
+    # do Qt.
+    camada_mapa_1, camada_mapa_2 = _mapas_ou_erro(
+        camada_mapa_1, camada_mapa_2, voos, pasta_saida, indice
+    )
     if not os.path.isdir(pasta_saida):
         os.makedirs(pasta_saida, exist_ok=True)
 
@@ -495,7 +569,8 @@ def gerar_relatorio_comparativo(
     y_mapa, h_mapa = 24, 118
     # Mesma extensão COMPLETA para os dois quadros (união feita dentro de
     # _criar_mapa com os extents reais de cada camada + margem de 5%) —
-    # os dois voos do mesmo talhão ficam alinhados lado a lado.
+    # os dois voos do mesmo talhão ficam alinhados lado a lado. O acesso
+    # à camada é protegido: cache morto usa a extensão guardada.
     extent_final = _extensao_valida(extent, camada_mapa_1)
     mapa1 = _criar_mapa(layout, [camada_mapa_1], extent_final, 10, y_mapa, 138, h_mapa)
     _adicionar_norte(layout, 10 + 138 - 16, y_mapa + 3, lado=12)
@@ -564,9 +639,9 @@ def _variacao_rotulo(delta):
     return "→"
 
 
-def _indice_comparativo():
-    """Índice usado nos mapas do comparativo (o mais representativo)."""
-    return "vari"
+def _indice_comparativo(indice="vari"):
+    """Índice usado nos mapas do comparativo (o escolhido na interface)."""
+    return str(indice or "vari")
 
 
 # Arquivo de saída menor que isto é considerado "em branco" (só fundo e a

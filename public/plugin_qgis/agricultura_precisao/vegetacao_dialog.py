@@ -29,9 +29,15 @@ from qgis.PyQt import QtWidgets
 from qgis.core import QgsProject, QgsRasterLayer
 
 from .camadas_resultado import nova_pasta_execucao, pasta_resultados
+from .camadas_vivas import camada_viva
 from .estatisticas_vegetacao import estatisticas_completas_indice
 from .historico import listar_voos, registrar_voo, rotulo_voo
-from .mapa_calor import ROTULOS_INDICES, gerar_mapas_calor as gerar_mapas, ler_array_indice
+from .mapa_calor import (
+    ROTULOS_INDICES,
+    gerar_mapas_calor as gerar_mapas,
+    ler_array_indice,
+    recriar_mapa_de_array,
+)
 from .qt_compat import POLICY_INSERIR_NO_TOPO
 from .relatorio_vegetacao import (
     gerar_relatorio_comparativo,
@@ -39,6 +45,14 @@ from .relatorio_vegetacao import (
 )
 
 MAX_MAPAS_EM_CACHE = 10
+
+
+def _data_curta(voo):
+    """Data do voo em formato curto para as mensagens (yyyy-mm-dd)."""
+    try:
+        return str(voo.get("data_voo", "?"))
+    except Exception:
+        return "?"
 
 # Culturas sugeridas no diálogo (texto livre no campo, com sugestões).
 CULTURAS_SUGERIDAS = ["Soja", "Milho", "Café", "Cana-de-açúcar", "Algodão", "Feijão", "Trigo"]
@@ -52,8 +66,15 @@ class SecaoVegetacao(QtWidgets.QWidget):
         super(SecaoVegetacao, self).__init__(parent)
         self.dlg = dlg
         # Mapas de calor gerados na sessão, por voo (talha + data) — alimenta
-        # a comparação entre voos (o raster antigo precisa continuar carregado)
+        # a comparação entre voos. Cada entrada guarda as camadas raster E os
+        # dados do voo (arrays dos índices, extensão e CRS): com os dados
+        # guardados, o comparativo é regenerado mesmo depois de o QGIS
+        # destruir as camadas antigas (fechadas, removidas ou projeto
+        # recarregado) — sem o erro "wrapped C/C++ object has been deleted".
         self.historico_mapas = []
+        # Extensão e CRS do último mapa gerado (fallback do comparativo)
+        self.ultima_extent = None
+        self.ultimo_authid = ""
         # Última geração: {chave_indice: camada_raster} e médias normalizadas
         self.ultimos_mapas = {}
         self.medias_indices = {}
@@ -62,6 +83,8 @@ class SecaoVegetacao(QtWidgets.QWidget):
         self.estatisticas_indices = {}
         self.faixas_por_indice = {}
         self.area_total_ha = None
+        self.ultima_extent = None
+        self.ultimo_authid = ""
         self._montar_ui()
         self.atualizar_voos()
 
@@ -329,6 +352,13 @@ class SecaoVegetacao(QtWidgets.QWidget):
                 "Status: mapa gerado, mas sem estatísticas detalhadas ({}).".format(exc)
             )
 
+        # Dados do último voo: fallback do comparativo quando um voo não tem
+        # dados próprios no cache (extensão + CRS de origem do ortomosaico).
+        try:
+            authid_atual = raster.crs().authid() if raster.crs().isValid() else ""
+        except Exception:
+            authid_atual = ""
+
         if self.ultimos_mapas:
             talha = self.dlg.txt_talha.text().strip() or "Talhão sem nome"
             data_voo = self.dlg.date_voo.date().toString("yyyy-MM-dd")
@@ -337,9 +367,22 @@ class SecaoVegetacao(QtWidgets.QWidget):
                 if not (e["talha"] == talha and e["data_voo"] == data_voo)
             ]
             self.historico_mapas.insert(
-                0, {"talha": talha, "data_voo": data_voo, "camadas": dict(self.ultimos_mapas)}
+                0,
+                {
+                    "talha": talha,
+                    "data_voo": data_voo,
+                    "camadas": dict(self.ultimos_mapas),
+                    "arrays": {
+                        chave: valores.get(chave) for chave in marcados
+                    },
+                    "extent": extent_tupla,
+                    "authid": authid_atual,
+                },
             )
             self.historico_mapas = self.historico_mapas[:MAX_MAPAS_EM_CACHE]
+
+        self.ultima_extent = extent_tupla
+        self.ultimo_authid = authid_atual
 
         if camadas:
             self._set_status(
@@ -403,14 +446,79 @@ class SecaoVegetacao(QtWidgets.QWidget):
         self.combo_voo_1.setCurrentIndex(len(voos) - 2)
         self.combo_voo_2.setCurrentIndex(len(voos) - 1)
 
-    def _camada_cache(self, voo, indice):
-        """Mapa de calor do índice gerado para o voo (talha+data), se houver."""
+    def _entrada_cache(self, voo):
+        """Entrada do cache de mapas do voo (talha + data), se houver."""
         talha = str(voo.get("talha", ""))
         data = str(voo.get("data_voo", ""))
         for entrada in self.historico_mapas:
             if entrada["talha"] == talha and entrada["data_voo"] == data:
-                return entrada["camadas"].get(indice)
+                return entrada
         return None
+
+    def _camada_cache(self, voo, indice):
+        """Mapa de calor do índice gerado para o voo (talha+data), se houver."""
+        entrada = self._entrada_cache(voo)
+        if entrada is None:
+            return None
+        return entrada["camadas"].get(indice)
+
+    def _mapa_comparativo(self, voo, indice, pasta_execucao):
+        """Mapa de calor do índice do voo, pronto para o comparativo.
+
+        Nunca deixa escapar o erro do Qt ("wrapped C/C++ object of type
+        QgsRasterLayer has been deleted"):
+        1. camada do cache viva → usa direto (nada é recalculado);
+        2. camada morta/ausente, mas os VALORES do índice guardados no
+           cache → regrava o GeoTIFF a partir do array guardado e recarrega
+           (sem tocar no ortomosaico de origem);
+        3. sem camada e sem valores suficientes → None + aviso amigável
+           pedindo para gerar o mapa de calor daquele voo de novo.
+
+        Retorna (camada|None, aviso|None).
+        """
+        indice = str(indice or "vari")
+        rotulo = ROTULOS_INDICES.get(indice, indice.upper())
+        entrada = self._entrada_cache(voo)
+
+        # 1) Camada do cache viva: caminho feliz, nada é recalculado
+        camada = (entrada or {}).get("camadas", {}).get(indice)
+        if camada_viva(camada):
+            return camada, None
+
+        # 2) Camada morta (ou nunca gerada): tenta regenerar do array guardado
+        arrays = (entrada or {}).get("arrays") or {}
+        array = arrays.get(indice)
+        if array is not None:
+            extent = entrada.get("extent") or self.ultima_extent
+            authid = entrada.get("authid") or self.ultimo_authid
+            nova, erro = recriar_mapa_de_array(
+                indice, array, extent, pasta_execucao, authid=authid
+            )
+            if nova is not None:
+                entrada.setdefault("camadas", {})[indice] = nova
+                return nova, None
+            return None, erro or (
+                "não foi possível regenerar o mapa do índice {} a partir dos "
+                "dados guardados".format(rotulo)
+            )
+
+        # 3) Sem dados suficientes: aviso claro em português
+        if entrada is None:
+            return None, (
+                "o voo de {} (talhão {}) não tem mapa de calor guardado nesta "
+                "sessão — gere o mapa de calor do índice {} nesse voo antes de "
+                "comparar".format(
+                    voo.get("data_voo", "?"),
+                    voo.get("talha", "Talhão sem nome"),
+                    rotulo,
+                )
+            )
+        return None, (
+            "os dados do índice {} do voo de {} não estão mais disponíveis — "
+            "gere o mapa de calor desse voo de novo para comparar".format(
+                rotulo, voo.get("data_voo", "?")
+            )
+        )
 
     # ------------------------------------------------------------------
     # (b) Comparar dois voos
@@ -421,49 +529,108 @@ class SecaoVegetacao(QtWidgets.QWidget):
         i2 = self.combo_voo_2.currentData()
         if not isinstance(i1, int) or not isinstance(i2, int) or i1 == i2 \
                 or not (0 <= i1 < len(voos)) or not (0 <= i2 < len(voos)):
-            QtWidgets.QMessageBox.warning(
-                self,
-                "Voos insuficientes",
-                "Cadastre ao menos dois voos diferentes no histórico (calcule os índices "
-                "em cada voo) antes de comparar.",
-            )
+            if not voos:
+                QtWidgets.QMessageBox.information(
+                    self,
+                    "Nenhum voo registrado nesta sessão",
+                    "Nenhum voo registrado nesta sessão — gere um mapa de calor "
+                    "primeiro.\n\nPara comparar dois voos:\n\n"
+                    "1. Abra o ortomosaico de cada voo no QGIS;\n"
+                    "2. Ajuste a data do voo e o talhão;\n"
+                    "3. Clique em 'Gerar Mapa de Calor' (ou calcule os índices) em "
+                    "CADA voo;\n"
+                    "4. Volte aqui, clique em 'Atualizar Voos' e compare.",
+                )
+            else:
+                QtWidgets.QMessageBox.warning(
+                    self,
+                    "Voos insuficientes para comparar",
+                    "É preciso ter DOIS voos diferentes no histórico da sessão "
+                    "para comparar — no momento só há {} voo.\n\nGere o mapa de "
+                    "calor em outro voo (outra data do mesmo talhão) e clique em "
+                    "'Atualizar Voos'.".format(len(voos)),
+                )
             return
 
         voo1, voo2 = voos[i1], voos[i2]
         indice = self.combo_indice_rel.currentData() or "vari"
-        cam1 = self._camada_cache(voo1, indice)
-        cam2 = self._camada_cache(voo2, indice)
+
+        # Pasta antes dos mapas: se o usuário cancelar, nada é regenerado
+        pasta = self._pasta_destino("pasta de destino do relatório comparativo")
+        if not pasta:
+            return
+        pasta_execucao = nova_pasta_execucao()
+        formato = self.combo_formato_rel.currentData() or "png"
+
+        self._set_status("Status: verificando os mapas de calor dos dois voos...")
+        QtWidgets.QApplication.processEvents()
+
+        avisos = []
+        cam1, aviso1 = self._mapa_comparativo(voo1, indice, pasta_execucao)
+        if aviso1:
+            avisos.append("Voo 1 ({}): {}".format(_data_curta(voo1), aviso1))
+        cam2, aviso2 = self._mapa_comparativo(voo2, indice, pasta_execucao)
+        if aviso2:
+            avisos.append("Voo 2 ({}): {}".format(_data_curta(voo2), aviso2))
+
         if cam1 is None or cam2 is None:
+            self._set_status("Status: falha ao gerar o relatório comparativo.")
             QtWidgets.QMessageBox.warning(
                 self,
-                "Mapas de calor ausentes",
-                "Para comparar os voos com mapas, gere o mapa de calor do índice {} em cada "
-                "voo:\n\n1. Abra o ortomosaico de cada voo no QGIS;\n"
-                "2. Ajuste a data do voo e clique em 'Gerar Mapa de Calor';\n"
-                "3. Volte aqui e compare.\n\n"
-                "Os mapas ficam guardados na sessão enquanto o QGIS estiver aberto.".format(
-                    ROTULOS_INDICES.get(indice, indice.upper())
+                "Mapas de calor indisponíveis",
+                "Não foi possível montar o comparativo do índice {}:\n\n{}".format(
+                    ROTULOS_INDICES.get(indice, indice.upper()),
+                    "\n\n".join(avisos) or "Gere o mapa de calor do índice em cada voo.",
                 ),
             )
             return
 
-        pasta = self._pasta_destino("pasta de destino do relatório comparativo")
-        if not pasta:
+        # Extensão comum aos dois quadros: a do voo 1 quando disponível
+        # (mesmo talhão); sem tocar na camada morta — usa a guardada no cache.
+        entrada1 = self._entrada_cache(voo1) or {}
+        extent = entrada1.get("extent") or self.ultima_extent
+        if extent is None and camada_viva(cam1):
+            try:
+                extent = self._extensao_tupla(cam1)
+            except Exception:
+                extent = None
+        if extent is None:
+            self._set_status("Status: falha ao gerar o relatório comparativo.")
+            QtWidgets.QMessageBox.warning(
+                self,
+                "Extensão do voo indisponível",
+                "Não foi possível determinar a extensão geográfica dos voos para "
+                "o comparativo.\n\nGere o mapa de calor de um dos voos novamente "
+                "(botão 'Gerar Mapa de Calor') e tente de novo.",
+            )
             return
-        formato = self.combo_formato_rel.currentData() or "png"
+
+        authid = entrada1.get("authid") or self.ultimo_authid or None
+
+        # O relatório comparativo também regenera mapas de camadas mortas —
+        # para isso ele precisa dos dados guardados no cache da sessão
+        # (arrays/extent/authid) junto dos registros dos voos.
+        for voo, camada in ((voo1, cam1), (voo2, cam2)):
+            entrada = self._entrada_cache(voo) or {}
+            voo["arrays"] = entrada.get("arrays") or {}
+            voo["extent"] = entrada.get("extent") or self.ultima_extent
+            voo["authid"] = entrada.get("authid") or self.ultimo_authid
 
         self._set_status("Status: montando o relatório comparativo entre os voos...")
         QtWidgets.QApplication.processEvents()
         try:
             arquivos = gerar_relatorio_comparativo(
-                cam1, cam2, self._extensao_tupla(cam1), [voo1, voo2], pasta, formato=formato
+                cam1, cam2, extent, [voo1, voo2], pasta,
+                formato=formato, crs_authid=authid, indice=indice,
             )
         except Exception as exc:  # noqa: BLE001 — mensagem ao usuário
             self._set_status("Status: falha ao gerar o relatório comparativo.")
             QtWidgets.QMessageBox.critical(
                 self,
                 "Erro no Relatório Comparativo",
-                "Não foi possível gerar o comparativo entre os voos:\n{}".format(exc),
+                "Não foi possível gerar o comparativo entre os voos:\n{}\n\n"
+                "Se o problema persistir, gere o mapa de calor dos dois voos "
+                "novamente e compare de novo.".format(exc),
             )
             return
 
@@ -475,16 +642,47 @@ class SecaoVegetacao(QtWidgets.QWidget):
     def exportar_relatorio(self):
         indice = self.combo_indice_rel.currentData() or "vari"
         camada = self.ultimos_mapas.get(indice)
-        if camada is None:
-            QtWidgets.QMessageBox.warning(
-                self,
-                "Mapa de calor necessário",
-                "Gere primeiro o mapa de calor do índice {} (botão 'Gerar Mapa de Calor'). "
-                "O relatório usa esse raster como mapa.".format(
-                    ROTULOS_INDICES.get(indice, indice.upper())
-                ),
+        if not camada_viva(camada):
+            # Camada ausente OU destruída pelo QGIS (fechada/removida/projeto
+            # recarregado): tenta regenerar do array guardado no cache da
+            # sessão antes de pedir para o usuário refazer o mapa.
+            entrada = self._entrada_cache(
+                {"talha": self.dlg.txt_talha.text().strip() or "Talhão sem nome",
+                 "data_voo": self.dlg.date_voo.date().toString("yyyy-MM-dd")}
             )
-            return
+            arrays = (entrada or {}).get("arrays") or {}
+            array = arrays.get(indice)
+            if array is not None:
+                pasta_exec = nova_pasta_execucao()
+                nova, erro = recriar_mapa_de_array(
+                    indice, array,
+                    (entrada or {}).get("extent") or self.ultima_extent,
+                    pasta_exec,
+                    authid=(entrada or {}).get("authid") or self.ultimo_authid,
+                )
+                if nova is not None:
+                    camada = nova
+                    self.ultimos_mapas[indice] = nova
+                    QtWidgets.QMessageBox.information(
+                        self,
+                        "Mapa de calor regenerado",
+                        "A camada do mapa de calor do índice {} não estava mais "
+                        "disponível (fechada ou removida do projeto). O mapa foi "
+                        "regenerado a partir dos dados guardados nesta sessão.".format(
+                            ROTULOS_INDICES.get(indice, indice.upper())
+                        ),
+                    )
+            if not camada_viva(camada):
+                QtWidgets.QMessageBox.warning(
+                    self,
+                    "Mapa de calor necessário",
+                    "O mapa de calor do índice {} não está mais disponível nesta "
+                    "sessão.\n\nGere o mapa de calor novamente (botão 'Gerar Mapa "
+                    "de Calor') — o relatório usa esse raster como mapa.".format(
+                        ROTULOS_INDICES.get(indice, indice.upper())
+                    ),
+                )
+                return
 
         pasta = self._pasta_destino("pasta de destino do relatório de vegetação")
         if not pasta:

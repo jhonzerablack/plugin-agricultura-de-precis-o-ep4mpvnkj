@@ -90,6 +90,10 @@ export const ARQUIVOS_PLUGIN: ArquivoPlugin[] = [
     pathInZip: 'agricultura_precisao/rede.py',
     url: '/plugin_qgis/agricultura_precisao/rede.py',
   },
+  {
+    pathInZip: 'agricultura_precisao/camadas_vivas.py',
+    url: '/plugin_qgis/agricultura_precisao/camadas_vivas.py',
+  },
 ]
 
 // ---------------------------------------------------------------------------
@@ -215,6 +219,7 @@ export async function generateClientSidePluginZip(): Promise<Blob> {
     'agricultura_precisao/relatorio_vegetacao.py',
     'agricultura_precisao/relatorio_tabela.py',
     'agricultura_precisao/estatisticas_vegetacao.py',
+    'agricultura_precisao/camadas_vivas.py',
     'agricultura_precisao/metadata.txt',
   ]
 
