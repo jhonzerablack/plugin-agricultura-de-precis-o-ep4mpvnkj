@@ -54,7 +54,7 @@ from .relatorio_mapa import (
     _rotulo,
 )
 from .camadas_vivas import camada_viva
-from .relatorio_tabela import _linha_tabela, _montar_tabela
+from .relatorio_tabela import _linha_tabela, _linha_tabela_n, _montar_tabela
 from .mapa_calor import recriar_mapa_de_array
 
 ROTULOS_INDICES = {
@@ -63,6 +63,10 @@ ROTULOS_INDICES = {
     "gli": "GLI",
     "tgi": "TGI",
 }
+
+# CRS padrão dos relatórios (SIRGAS 2000 / UTM zona 22S) — v1.4.0 apresenta
+# este CRS em TODOS os relatórios quando o voo não traz um CRS explícito.
+CRS_PADRAO = "EPSG:31982"
 
 # Faixas da legenda (mesmas cores da rampa do mapa de calor, mapa_calor.py:
 # vermelho → amarelo → verde = baixo → alto vigor)
@@ -83,7 +87,7 @@ def _texto_faixa_valor(lo, hi):
     return "{:.2f} a {:.2f}".format(lo, hi)
 
 
-def _entradas_legenda_indice(faixas_vigor=None):
+def _entradas_legenda_indice(faixas_vigor=None, nodata_percentual=None):
     """Amostras de cor da legenda, com área por faixa quando disponível.
 
     faixas_vigor: saída de estatisticas_vegetacao.area_por_faixa_vigor()
@@ -114,6 +118,21 @@ def _entradas_legenda_indice(faixas_vigor=None):
         else:
             detalhe = _texto_faixa_valor(lo, hi)
         entradas.append((rotulo, cor, detalhe))
+
+    # Item "Sem dados (x%)" (v1.4.0): os pixels NoData (borda erodida / NaN,
+    # já marcados pelo _gravar_tiff de mapa_calor.py) ficam fora das faixas
+    # de vigor e aparecem em cinza na legenda com o percentual da área.
+    if nodata_percentual is not None:
+        try:
+            pct_nodata = float(nodata_percentual)
+        except (TypeError, ValueError):
+            pct_nodata = None
+        if pct_nodata is not None:
+            entradas.append((
+                "Sem dados ({:.1f}%)".format(pct_nodata),
+                "#d9d9d9",
+                "borda/NoData — fora da análise",
+            ))
     return entradas
 
 
@@ -187,6 +206,29 @@ def _resumo_ciente_cultura(indice, valor, cultura=None, estagio=None):
             "desfolha ou estresse hídrico.".format(estagio_txt.lower())
         )
     return "{} {}".format(cabeca, _interpretacao(indice, valor))
+
+
+def _aviso_cultura_divergente(cultura, cultura_cadastrada):
+    """Aviso quando a cultura escolhida diverge da cadastrada do talhão."""
+    if not cultura or not cultura_cadastrada:
+        return None
+    if str(cultura).strip().lower() == str(cultura_cadastrada).strip().lower():
+        return None
+    return (
+        "ATENÇÃO: a cultura selecionada ({}) diverge da cultura cadastrada "
+        "para este talhão ({}). Confirme o cadastro do talhão antes de "
+        "interpretar os índices.".format(cultura, cultura_cadastrada)
+    )
+
+
+def _adicionar_aviso_cultura(layout, texto, x, y, w):
+    """Caixa amarela de aviso de divergência de cultura no PDF (v1.4.0)."""
+    from .relatorio_mapa import _caixa
+
+    _caixa(layout, "#fdae61", x, y, w, 12, cor_borda="#b36b00")
+    rot_aviso = _rotulo(layout, texto, 7.5, "#4a2b00")
+    _posicionar(rot_aviso, x + 2, y + 3, w - 4, 8)
+    return y + 14
 
 
 # ---------------------------------------------------------------------------
@@ -308,7 +350,7 @@ def _tabela_estatisticas_indice(layout, estatisticas, x, y, w):
 
 def _linhas_carimbo_vegetacao(
     talhao, raster_nome, data_voo, media, agora, crs_authid=None, area_total_ha=None,
-    cultura=None, estagio=None,
+    cultura=None, estagio=None, totais_poligonizacao=None,
 ):
     linhas = [
         "Ortomosaico: {}".format(raster_nome or "—"),
@@ -323,6 +365,14 @@ def _linhas_carimbo_vegetacao(
         linhas.append("Média do índice: {:.4f}".format(media))
     if area_total_ha:
         linhas.append("Área analisada: {:.2f} ha".format(area_total_ha))
+    # Totais da poligonização (v1.4.0): hectares de área afetada/não afetada
+    if isinstance(totais_poligonizacao, dict) and totais_poligonizacao:
+        afetada = totais_poligonizacao.get("afetada_ha")
+        nao_afetada = totais_poligonizacao.get("nao_afetada_ha")
+        if afetada is not None:
+            linhas.append("Área afetada: {:.2f} ha".format(float(afetada)))
+        if nao_afetada is not None:
+            linhas.append("Área não afetada: {:.2f} ha".format(float(nao_afetada)))
     linhas.append("Gerado em: {}".format(agora))
     return linhas
 
@@ -334,10 +384,10 @@ def _crs_da_camada(camada, crs_authid=None):
     try:
         crs = camada.crs()
         if crs is not None and crs.isValid():
-            return crs.authid() or "—"
+            return crs.authid() or CRS_PADRAO
     except Exception:
         pass
-    return "—"
+    return CRS_PADRAO
 
 
 def _extensao_valida(extent, camada):
@@ -448,6 +498,9 @@ def gerar_relatorio_vegetacao(
     camada_zona=None,
     cultura=None,
     estagio_cultural=None,
+    cultura_cadastrada=None,
+    nodata_percentual=None,
+    totais_poligonizacao=None,
 ):
     """Gera o relatório "Mapa de Saúde da Vegetação — <índice>".
 
@@ -470,6 +523,12 @@ def gerar_relatorio_vegetacao(
     cultura:       cultura cadastrada da talha / escolhida no diálogo
                    (ex.: "Soja") — deixa o resumo ciente do estágio.
     estagio_cultural: estágio da lavoura ("Inicial", "Pleno", ...).
+    cultura_cadastrada: cultura registrada no cadastro do talhão (v1.4.0);
+                   quando diverge de "cultura", o PDF mostra caixa de aviso.
+    nodata_percentual: percentual de pixels NoData (estatisticas_vegetacao.py,
+                   percentual_nodata()) — inclui "Sem dados (x%)" na legenda.
+    totais_poligonizacao: dict de poligonizacao.py
+                   ({"afetada_ha", "nao_afetada_ha"} — totais em ha no carimbo).
     formato:       "png", "jpg" ou "pdf".
     """
     if camada_mapa is None:
@@ -538,14 +597,25 @@ def gerar_relatorio_vegetacao(
     x_col = 206
     w_col = LARGURA_PAGINA - x_col - 10
 
+    # CRS padronizado (v1.4.0): o valor explícito vence; sem ele, apresenta
+    # o CRS padrão EPSG:31982 em todos os relatórios.
+    crs_final = crs_authid or _crs_da_camada(camada_mapa)
+    if crs_final in (None, "", "—"):
+        crs_final = CRS_PADRAO
     linhas = _linhas_carimbo_vegetacao(
         talhao, raster_nome, data_voo, media_indice, agora,
-        crs_authid=_crs_da_camada(camada_mapa, crs_authid),
+        crs_authid=crs_final,
         area_total_ha=area_total_ha,
         cultura=cultura, estagio=estagio_cultural,
+        totais_poligonizacao=totais_poligonizacao,
     )
     _adicionar_carimbo(layout, linhas, x_col, 24, w_col)
     yy = 24 + 7 + 6 * len(linhas)
+
+    # Aviso de divergência de cultura (v1.4.0), logo abaixo do carimbo
+    aviso_cultura = _aviso_cultura_divergente(cultura, cultura_cadastrada)
+    if aviso_cultura:
+        yy = _adicionar_aviso_cultura(layout, aviso_cultura, x_col, yy + 2, w_col)
 
     rot_resumo = _rotulo(layout, "Resumo", 9.5, COR_HEADER, negrito=True)
     _posicionar(rot_resumo, x_col, yy + 2, w_col, 6)
@@ -561,7 +631,9 @@ def gerar_relatorio_vegetacao(
         layout, "Legenda — Vigor da vegetação ({})".format(rotulo), x_col, yy + 2, w_col
     )
     fim_legenda = _entradas_com_percentual(
-        layout, _entradas_legenda_indice(faixas_vigor), x_col, yy + 9, w_col
+        layout,
+        _entradas_legenda_indice(faixas_vigor, nodata_percentual=nodata_percentual),
+        x_col, yy + 9, w_col,
     )
 
     # Tabela de médias dos 4 índices na coluna direita (abaixo da legenda —
