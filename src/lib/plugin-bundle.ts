@@ -8,7 +8,7 @@
 // O download busca os arquivos pela URL de mesma origem (/plugin_qgis/…),
 // monta o ZIP (Store) 100% client-side e devolve um Blob.
 
-export const VERSAO_PLUGIN = '1.3.1'
+export const VERSAO_PLUGIN = '1.4.0'
 
 export interface ArquivoPlugin {
   pathInZip: string
@@ -93,6 +93,18 @@ export const ARQUIVOS_PLUGIN: ArquivoPlugin[] = [
   {
     pathInZip: 'agricultura_precisao/camadas_vivas.py',
     url: '/plugin_qgis/agricultura_precisao/camadas_vivas.py',
+  },
+  {
+    pathInZip: 'agricultura_precisao/poligonizacao.py',
+    url: '/plugin_qgis/agricultura_precisao/poligonizacao.py',
+  },
+  {
+    pathInZip: 'agricultura_precisao/linhas_operacionais.py',
+    url: '/plugin_qgis/agricultura_precisao/linhas_operacionais.py',
+  },
+  {
+    pathInZip: 'agricultura_precisao/plantas_daninhas.py',
+    url: '/plugin_qgis/agricultura_precisao/plantas_daninhas.py',
   },
 ]
 
@@ -220,6 +232,9 @@ export async function generateClientSidePluginZip(): Promise<Blob> {
     'agricultura_precisao/relatorio_tabela.py',
     'agricultura_precisao/estatisticas_vegetacao.py',
     'agricultura_precisao/camadas_vivas.py',
+    'agricultura_precisao/poligonizacao.py',
+    'agricultura_precisao/linhas_operacionais.py',
+    'agricultura_precisao/plantas_daninhas.py',
     'agricultura_precisao/metadata.txt',
   ]
 
