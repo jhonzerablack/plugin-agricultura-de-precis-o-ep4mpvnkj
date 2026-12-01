@@ -88,7 +88,7 @@ def direcao_detectada(array, extent_tupla, limiar=-0.05):
     return ang
 
 
-def _linhas_retangulo(crs_obj, extent_tupla, ang_graus, passo):
+def _linhas_retangulo(extent_tupla, ang_graus, passo):
     """Centros (QgsGeometry line) das faixas paralelas ao longo do retângulo.
 
     ang_graus 0 = leste-oeste (linhas horizontais), 90 = norte-sul.
@@ -127,11 +127,8 @@ def _linhas_retangulo(crs_obj, extent_tupla, ang_graus, passo):
         cortada = geom.intersection(caixa)
         if not cortada.isEmpty():
             linhas.append(cortada)
-        t += passo_mapa
+        t += passo
     return linhas
-
-
-from qgis.core import QgsPointXY  # noqa: E402  (após QgsGeometry no bloco acima)
 
 
 def gerar_linhas_operacionais(
@@ -208,7 +205,7 @@ def gerar_linhas_operacionais(
     caminho_gpkg = os.path.join(pasta_execucao, "linhas_operacionais.gpkg")
     try:
         # 1) gera as linhas no CRS MÉTRICO (passo em metros é exato aqui)
-        geoms_m = _linhas_retangulo(crs_metros, extent_m, angulo_graus, passo)
+        geoms_m = _linhas_retangulo(extent_m, angulo_graus, passo)
 
         # 2) volta para o CRS de origem (quando houve reprojeção)
         if transf_volta is not None:

@@ -54,13 +54,6 @@ def _media_desvio_local(arr, meia_janela=2):
     integral = np.pad(dados, 1, mode="constant").cumsum(0).cumsum(1)
     integral_v = np.pad(validos, 1, mode="constant").cumsum(0).cumsum(1)
 
-    def _soma(mat):
-        s = mat[k - 1 :, k - 1 :].copy()
-        s[:-k, :] -= mat[k - 1 : -k or None, k - 1 :]
-        # correção simples: usa cumsum reversa via slicing
-        return s
-
-    # implementação por janela deslizante com cumsum 2D correta:
     def _soma_janela(mat):
         ii = np.pad(mat, ((1, 0), (1, 0)), mode="constant").cumsum(0).cumsum(1)
         h, w = mat.shape
@@ -84,8 +77,7 @@ def _media_desvio_local(arr, meia_janela=2):
     return media.astype(np.float32), desvio.astype(np.float32), cont.astype(np.int32)
 
 
-# nota de revisão v1.4.0: variável _soma (def antigo) e o bloco repetido
-# "correção simples" que existiam aqui foram REMOVIDOS — eram código morto;
+# nota de revisão v1.4.0: a função morta _soma que existia aqui foi removida;
 # a única função de janela usada é _soma_janela (cumsum 2D correta).
 
 
