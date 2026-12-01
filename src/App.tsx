@@ -14,6 +14,7 @@ import Alertas from '@/pages/Alertas'
 import Configuracoes from '@/pages/Configuracoes'
 import DownloadPlugin from '@/pages/DownloadPlugin'
 import Documentacao from '@/pages/Documentacao'
+import RelatorioPublico from '@/pages/RelatorioPublico'
 import NotFound from '@/pages/NotFound'
 
 const App = () => (
@@ -34,6 +35,7 @@ const App = () => (
             <Route path="/download-plugin" element={<DownloadPlugin />} />
             <Route path="/documentacao" element={<Documentacao />} />
           </Route>
+          <Route path="/relatorio/:id" element={<RelatorioPublico />} />
           <Route path="*" element={<NotFound />} />
         </Routes>
       </TooltipProvider>
