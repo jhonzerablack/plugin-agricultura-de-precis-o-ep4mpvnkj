@@ -94,7 +94,7 @@ export default function DownloadPlugin() {
     },
     {
       nome: 'vegetacao_dialog.py',
-      desc: 'Seção 4 da aba Índices: mapa de calor, comparação de voos, estatísticas e relatórios (v1.3.0)',
+      desc: 'Seção 4 da aba Índices: mapa de calor, comparação de voos, estatísticas e relatórios (v1.3.1)',
     },
     {
       nome: 'mapa_calor.py',
@@ -234,7 +234,7 @@ export default function DownloadPlugin() {
         </CardContent>
       </Card>
 
-      {/* Novidades da v1.3.0 — estatísticas, legenda com hectares e resumo ciente da cultura */}
+      {/* Novidades da v1.3.1 — estatísticas, legenda com hectares e resumo ciente da cultura */}
       <Card className="border-emerald-600/30 bg-emerald-600/5">
         <CardHeader>
           <CardTitle className="text-lg flex items-center gap-2">

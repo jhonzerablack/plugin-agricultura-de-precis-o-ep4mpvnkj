@@ -465,7 +465,7 @@ def gerar_relatorio_vegetacao(
     faixas_vigor:  lista de estatisticas_vegetacao.area_por_faixa_vigor()
                    (percentual + hectares por faixa — alimenta a legenda).
     area_total_ha: área total analisada em hectares (carimbo).
-    camada_zona:   QgsVectorLayer da zona crítica (mapa_calor.py — v1.4.0);
+    camada_zona:   QgsVectorLayer da zona crítica (mapa_calor.py — v1.3.1);
                    desenhada semitransparente por cima do mapa de calor.
     cultura:       cultura cadastrada da talha / escolhida no diálogo
                    (ex.: "Soja") — deixa o resumo ciente do estágio.
@@ -514,7 +514,7 @@ def gerar_relatorio_vegetacao(
     # - rodapé em 200..210 (faixa própria, sem contato com os blocos).
     x_mapa, y_mapa, w_mapa, h_mapa = 10, 24, 190, 128
     extent_final = _extensao_valida(extent, camada_mapa)
-    # Zona crítica semitransparente por cima do mapa (v1.4.0), quando gerada
+    # Zona crítica semitransparente por cima do mapa (v1.3.1), quando gerada
     camadas_mapa = [camada_mapa]
     if camada_zona is not None and camada_viva(camada_zona):
         camadas_mapa.append(camada_zona)
