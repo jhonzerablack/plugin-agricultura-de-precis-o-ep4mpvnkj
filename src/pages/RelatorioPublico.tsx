@@ -38,7 +38,9 @@ export default function RelatorioPublico() {
         const resposta = await fetch(`${baseUrl}/backend/v1/plugin-compartilhamentos/${id}`)
         if (!resposta.ok) {
           if (resposta.status === 404) {
-            throw new Error('Relatório não encontrado — o link pode ter sido revogado ou digitado errado.')
+            throw new Error(
+              'Relatório não encontrado — o link pode ter sido revogado ou digitado errado.',
+            )
           }
           throw new Error(`Erro ao buscar o relatório (HTTP ${resposta.status}).`)
         }
@@ -67,7 +69,7 @@ export default function RelatorioPublico() {
     if (!pdfUrl || !compartilhamento) return
     const a = document.createElement('a')
     a.href = pdfUrl
-    const nome = `relatorio-${(compartilhamento.talhao || 'talhao').replace(/[^\w\-]+/g, '_')}.pdf`
+    const nome = `relatorio-${(compartilhamento.talhao || 'talhao').replace(/[^\w-]+/g, '_')}.pdf`
     a.download = nome
     document.body.appendChild(a)
     a.click()
@@ -89,7 +91,8 @@ export default function RelatorioPublico() {
           <FileText className="h-5 w-5 text-primary shrink-0" aria-hidden />
           <div className="min-w-0 flex-1">
             <h1 className="text-sm font-semibold truncate">
-              Relatório de Vegetação{compartilhamento?.talhao ? ` — Talhão ${compartilhamento.talhao}` : ''}
+              Relatório de Vegetação
+              {compartilhamento?.talhao ? ` — Talhão ${compartilhamento.talhao}` : ''}
             </h1>
             <p className="text-xs text-muted-foreground truncate">
               Compartilhado via plugin QGIS Agricultura de Precisão

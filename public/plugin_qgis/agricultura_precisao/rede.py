@@ -16,16 +16,24 @@ Desde a v1.1.4:
   (o Python do QGIS usa o repositório de certificados do OpenSSL).
 """
 
+import base64
 import json
+import os
 import socket
 import ssl
 import urllib.error
 import urllib.request
+import uuid
 
 TIMEOUT_SEGUNDOS = 30
 NUM_TENTATIVAS = 2
 
 USER_AGENT_BASE = "QGIS-Plugin-AgriculturaPrecisao"
+
+BASE_URL_PADRAO = "https://plugin-agricultura-de-precisao-4a23d.shrd01.internal.goskip.dev"
+
+# Mantido em sincronia com metadata.txt (atualizado a cada versão).
+VERSAO_PLUGIN = "1.3.1"
 
 
 def _descricao_erro_rede(ex):
@@ -119,3 +127,42 @@ def enviar_json(endpoint, payload, versao_plugin, timeout=TIMEOUT_SEGUNDOS, tent
 
     mensagem, _ = _descricao_erro_rede(ultima_excecao)
     return None, mensagem
+
+
+def enviar_arquivo(endpoint, caminho_arquivo, metadados=None,
+                   timeout=TIMEOUT_SEGUNDOS, tentativas=NUM_TENTATIVAS):
+    """Envia um ARQUIVO (PDF do relatório) ao Painel Web (v1.3.1).
+
+    POST JSON com o PDF codificado em base64 (campo "pdf") e os metadados
+    do relatório (talhão, data do voo, índice, cultura, estágio, versão do
+    plugin). Usado pelo botão "Compartilhar PDF" — o Painel responde
+    {"id": "..."} e o plugin monta o link público {base}/relatorio/{id}.
+
+    Retorna (dicionario_resposta, None) ou (None, mensagem_erro_amigavel).
+    """
+    try:
+        with open(caminho_arquivo, "rb") as fh:
+            conteudo = fh.read()
+    except OSError as ex:
+        return None, "Não foi possível ler o arquivo do relatório:\n{}".format(ex)
+
+    limite = 20 * 1024 * 1024  # 20 MB — teto do upload no Painel Web
+    if len(conteudo) > limite:
+        return None, (
+            "O PDF do relatório tem {:.1f} MB e passa do limite de 20 MB do "
+            "Painel Web. Exporte o relatório em resolução menor e tente "
+            "de novo.".format(len(conteudo) / (1024 * 1024))
+        )
+
+    payload = dict(metadados or {})
+    payload["versao_plugin"] = VERSAO_PLUGIN
+    payload["nome_arquivo"] = payload.get("nome_arquivo") or os.path.basename(caminho_arquivo)
+    payload["pdf"] = base64.b64encode(conteudo).decode("ascii")
+
+    resposta, erro = enviar_json(endpoint, payload, VERSAO_PLUGIN,
+                                 timeout=timeout, tentativas=tentativas)
+    if erro:
+        return None, erro
+    if isinstance(resposta, dict) and resposta.get("success") is False:
+        return None, resposta.get("error") or "o Painel Web recusou o relatório"
+    return resposta, None

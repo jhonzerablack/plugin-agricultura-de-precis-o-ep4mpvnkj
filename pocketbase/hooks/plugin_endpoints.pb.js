@@ -422,5 +422,139 @@ routerAdd('GET', '/backend/v1/plugin-status', (c) => {
     indices_suportados: ['VARI', 'ExG', 'GLI', 'TGI'],
     qgis_versao_recomendada: '3.x (3.22 a 3.36+)',
     endpoint_envio: '/backend/v1/plugin-resultados',
+    endpoint_compartilhar: '/backend/v1/plugin-compartilhamentos',
   })
+})
+
+// ═══════════════════════════════════════════════════════════════════
+// Compartilhamento de relatórios (plugin v1.3.1)
+// Coleção: plugin_compartilhamentos (criada na migração 0004)
+// ═══════════════════════════════════════════════════════════════════
+// POST /backend/v1/plugin-compartilhamentos — plugin envia o PDF do
+// relatório em base64 + metadados; grava por SQL BRUTO (mesma lição do
+// endpoint acima: $app.save() falha no JSVM) e responde {id, url}.
+// GET  /backend/v1/plugin-compartilhamentos/{id} — ROTA PÚBLICA (sem
+// auth): devolve os metadados + o PDF em base64 para a página
+// /relatorio/:id do Painel exibir e baixar.
+
+routerAdd('POST', '/backend/v1/plugin-compartilhamentos', (c) => {
+  try {
+    const data = c.requestInfo().body || {}
+
+    const pdfB64 = String(data.pdf || '')
+    if (!pdfB64) {
+      return c.json(400, { success: false, error: 'Campo "pdf" (base64) é obrigatório.' })
+    }
+    // Limite de defesa: 20 MB de PDF ⇒ ~27,3 MB em base64
+    if (pdfB64.length > 27330716) {
+      return c.json(413, {
+        success: false,
+        error: 'PDF muito grande (limite de 20 MB). Exporte o relatório em resolução menor.',
+      })
+    }
+
+    function textoLimpo(v, max) {
+      const t = String(v === undefined || v === null ? '' : v).trim()
+      return t.slice(0, max || 200)
+    }
+
+    // Localiza o usuário: auth header → user_email → user_id → primeiro
+    let userId = ''
+    if (c.auth) {
+      userId = c.auth.id
+    }
+    if (!userId && data.user_email) {
+      try {
+        userId = $app.findAuthRecordByEmail('users', String(data.user_email)).id
+      } catch (_) {}
+    }
+    if (!userId && data.user_id) {
+      try {
+        userId = $app.findRecordById('users', String(data.user_id)).id
+      } catch (_) {}
+    }
+    if (!userId) {
+      try {
+        const primeiro = $app.findRecordsByFilter('users', '1=1', '+created', 1, 0)
+        if (primeiro && primeiro.length > 0) userId = primeiro[0].id
+      } catch (_) {}
+    }
+    if (!userId) {
+      return c.json(400, {
+        success: false,
+        error: 'Nenhum usuário encontrado para associar o relatório.',
+      })
+    }
+
+    const id = $security.randomString(15)
+    $app
+      .db()
+      .newQuery(
+        'INSERT INTO plugin_compartilhamentos (id, pdf, talhao, data, versao, criado) ' +
+          "VALUES ({:id}, {:pdf}, {:talhao}, {:data}, {:versao}, datetime('now'))",
+      )
+      .bind({
+        id: id,
+        pdf: pdfB64,
+        talhao: textoLimpo(data.talhao, 200),
+        data: textoLimpo(data.data_voo, 40),
+        versao: textoLimpo(data.versao_plugin, 20),
+      })
+      .execute()
+
+    console.log(
+      'plugin-compartilhamentos: PDF gravado (id=' +
+        id +
+        ', talhao=' +
+        textoLimpo(data.talhao, 200) +
+        ')',
+    )
+    return c.json(200, {
+      success: true,
+      id: id,
+      url: '/relatorio/' + id,
+    })
+  } catch (err) {
+    console.log('plugin-compartilhamentos: erro interno: ' + err)
+    return c.json(500, {
+      success: false,
+      error: 'Erro interno ao gravar o relatório compartilhado: ' + err.toString(),
+    })
+  }
+})
+
+routerAdd('GET', '/backend/v1/plugin-compartilhamentos/{id}', (c) => {
+  try {
+    const id = c.request.pathValue('id')
+    if (!/^[a-zA-Z0-9]{10,20}$/.test(String(id))) {
+      return c.json(400, { success: false, error: 'Identificador inválido.' })
+    }
+
+    const rows = $app
+      .db()
+      .newQuery(
+        'SELECT id, pdf, talhao, data, versao, criado FROM plugin_compartilhamentos WHERE id = {:id}',
+      )
+      .bind({ id: String(id) })
+      .all()
+
+    if (!rows || rows.length === 0) {
+      return c.json(404, { success: false, error: 'Relatório não encontrado.' })
+    }
+
+    return c.json(200, {
+      id: rows[0].id,
+      talhao: rows[0].talhao || '',
+      data: rows[0].data || '',
+      versao: rows[0].versao || '',
+      pdf: rows[0].pdf || '',
+      criado: rows[0].criado || '',
+    })
+  } catch (err) {
+    console.log('plugin-compartilhamentos GET: erro interno: ' + err)
+    return c.json(500, {
+      success: false,
+      error: 'Erro interno ao buscar o relatório compartilhado: ' + err.toString(),
+    })
+  }
 })

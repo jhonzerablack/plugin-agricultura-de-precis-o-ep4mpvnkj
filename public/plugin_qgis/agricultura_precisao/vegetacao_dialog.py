@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-Seção "Mapas de Calor, Comparação de Voos e Relatórios" (v1.3.0) da aba
+Seção "Mapas de Calor, Comparação de Voos e Relatórios" (v1.3.1) da aba
 Índices de Vegetação do Plugin de Agricultura de Precisão.
 
 Fica em módulo próprio para manter dialog.py enxuto. Recebe o diálogo pai
@@ -21,8 +21,16 @@ criar_raster_shader()/criar_item_rampa()):
    tabela com os 4 índices nas duas datas e a variação (↑ verde / ↓ vermelho).
 
 3. RELATÓRIO DE VEGETAÇÃO — PDF ou imagem (PNG/JPG) do "Mapa de Saúde da
-   Vegetação" do índice escolhido, via relatorio_vegetacao.py.
+   Vegetação" do índice escolhido, via relatorio_vegetacao.py, com caixa
+   de diagnóstico colorida e zona crítica vermelha semitransparente
+   desenhada sobre o mapa (v1.3.1).
+
+4. COMPARTILHAR PDF (v1.3.1) — envia o PDF gerado ao Painel Web (rede.py)
+   e devolve um link público (rota GET /backend/v1/plugin-compartilhamentos/
+   {id}/pdf) para abrir/baixar o relatório no navegador.
 """
+
+import os
 
 import numpy as np
 from qgis.PyQt import QtWidgets
@@ -35,10 +43,12 @@ from .historico import listar_voos, registrar_voo, rotulo_voo
 from .mapa_calor import (
     ROTULOS_INDICES,
     gerar_mapas_calor as gerar_mapas,
+    gerar_zona_critica,
     ler_array_indice,
     recriar_mapa_de_array,
 )
 from .qt_compat import POLICY_INSERIR_NO_TOPO
+from .rede import BASE_URL_PADRAO, enviar_arquivo
 from .relatorio_vegetacao import (
     gerar_relatorio_comparativo,
     gerar_relatorio_vegetacao,
@@ -83,6 +93,10 @@ class SecaoVegetacao(QtWidgets.QWidget):
         self.estatisticas_indices = {}
         self.faixas_por_indice = {}
         self.area_total_ha = None
+        # Últimos arquivos exportados (alimenta "Compartilhar PDF")
+        self.ultimos_arquivos = []
+        # Zona crítica vermelha semitransparente (v1.3.1) da última geração
+        self.zona_critica = None
         self.ultima_extent = None
         self.ultimo_authid = ""
         self._montar_ui()
@@ -95,7 +109,7 @@ class SecaoVegetacao(QtWidgets.QWidget):
         layout = QtWidgets.QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
 
-        caixa = QtWidgets.QGroupBox("4. Mapas de Calor, Comparação de Voos e Relatórios (v1.3.0)")
+        caixa = QtWidgets.QGroupBox("4. Mapas de Calor, Comparação de Voos e Relatórios (v1.3.1)")
         form = QtWidgets.QFormLayout()
 
         desc = QtWidgets.QLabel(
@@ -176,6 +190,16 @@ class SecaoVegetacao(QtWidgets.QWidget):
         )
         self.btn_relatorio.clicked.connect(self.exportar_relatorio)
 
+        self.btn_compartilhar = QtWidgets.QPushButton("Compartilhar PDF")
+        self.btn_compartilhar.setToolTip(
+            "Envia o último PDF gerado ao Painel Web e copia um link público "
+            "para abrir o relatório no navegador."
+        )
+        self.btn_compartilhar.setStyleSheet(
+            "font-weight: bold; padding: 6px; background-color: #6d28d9; color: white;"
+        )
+        self.btn_compartilhar.clicked.connect(self.compartilhar_pdf)
+
         linha_rel = QtWidgets.QHBoxLayout()
         linha_rel.addWidget(QtWidgets.QLabel("Índice:"))
         linha_rel.addWidget(self.combo_indice_rel)
@@ -183,6 +207,10 @@ class SecaoVegetacao(QtWidgets.QWidget):
         linha_rel.addWidget(self.combo_formato_rel)
         linha_rel.addWidget(self.btn_relatorio, 1)
         form.addRow("Relatório de Vegetação:", linha_rel)
+
+        linha_compartilhar = QtWidgets.QHBoxLayout()
+        linha_compartilhar.addWidget(self.btn_compartilhar, 1)
+        form.addRow("", linha_compartilhar)
 
         linha_cultura = QtWidgets.QHBoxLayout()
         linha_cultura.addWidget(QtWidgets.QLabel("Cultura:"))
@@ -359,6 +387,20 @@ class SecaoVegetacao(QtWidgets.QWidget):
         except Exception:
             authid_atual = ""
 
+        # Zona crítica vermelha semitransparente (v1.3.1) sobre o mapa de
+        # calor, para o PRIMEIRO índice marcado — falha aqui não derruba
+        # o mapa (é melhor-esforço).
+        self.zona_critica = None
+        if camadas and marcados:
+            chave_zona = marcados[0]
+            zona, _gpkg, erro_zona = gerar_zona_critica(
+                valores.get(chave_zona), extent_tupla, pasta, authid=authid_atual
+            )
+            if zona is None and erro_zona:
+                erros.append("Zona crítica: {}".format(erro_zona))
+            else:
+                self.zona_critica = zona
+
         if self.ultimos_mapas:
             talha = self.dlg.txt_talha.text().strip() or "Talhão sem nome"
             data_voo = self.dlg.date_voo.date().toString("yyyy-MM-dd")
@@ -385,8 +427,11 @@ class SecaoVegetacao(QtWidgets.QWidget):
         self.ultimo_authid = authid_atual
 
         if camadas:
+            texto_zona = " com zona crítica destacada" if self.zona_critica is not None else ""
             self._set_status(
-                "Status: {} mapa(s) de calor gerado(s) em {}.".format(len(camadas), pasta)
+                "Status: {} mapa(s) de calor gerado(s) em {}{}.".format(
+                    len(camadas), pasta, texto_zona
+                )
             )
         else:
             self._set_status("Status: falha ao gerar o mapa de calor.")
@@ -723,6 +768,7 @@ class SecaoVegetacao(QtWidgets.QWidget):
                 estatisticas=(dados_completos or {}).get("estatisticas"),
                 faixas_vigor=self.faixas_por_indice.get(indice, []),
                 area_total_ha=self.area_total_ha,
+                camada_zona=self.zona_critica,
                 cultura=self._cultura_escolhida(),
                 estagio_cultural=self._estagio_escolhido(),
             )
@@ -737,7 +783,90 @@ class SecaoVegetacao(QtWidgets.QWidget):
 
         self._pos_sucesso(arquivos, formato, pasta, "Relatório de Vegetação gerado")
 
+    # ------------------------------------------------------------------
+    # (d) Compartilhar PDF no Painel Web (v1.3.1)
+    # ------------------------------------------------------------------
+    def _url_painel(self):
+        """URL base do Painel Web (campo do diálogo pai, quando houver)."""
+        campo = getattr(self.dlg, "txt_url_painel", None)
+        if campo is not None:
+            try:
+                url = campo.text().strip()
+                if url:
+                    return url.rstrip("/")
+            except Exception:
+                pass
+        return BASE_URL_PADRAO
+
+    def compartilhar_pdf(self):
+        """Envia o último PDF gerado ao Painel Web e devolve o link público."""
+        pdfs = [
+            a for a in (self.ultimos_arquivos or [])
+            if str(a).lower().endswith(".pdf")
+        ]
+        if not pdfs:
+            QtWidgets.QMessageBox.information(
+                self,
+                "Nenhum PDF para compartilhar",
+                "Gere o relatório de vegetação em PDF primeiro (botão 'Exportar "
+                "Relatório de Vegetação', formato PDF) e depois clique em "
+                "'Compartilhar PDF'.",
+            )
+            return
+
+        url_painel = self._url_painel()
+        caminho_pdf = pdfs[0]
+
+        self._set_status("Status: enviando o PDF ao Painel Web...")
+        QtWidgets.QApplication.processEvents()
+        resposta, erro = enviar_arquivo(
+            url_painel + "/backend/v1/plugin-compartilhamentos",
+            caminho_pdf,
+            {
+                "talhao": self.dlg.txt_talha.text().strip() or "Talhão sem nome",
+                "data_voo": self.dlg.date_voo.date().toString("yyyy-MM-dd"),
+                "indice": self.combo_indice_rel.currentData() or "vari",
+                "cultura": self._cultura_escolhida() or "",
+                "estagio": self._estagio_escolhido() or "",
+                "nome_arquivo": os.path.basename(caminho_pdf),
+            },
+        )
+        if erro:
+            self._set_status("Status: falha ao compartilhar o PDF.")
+            QtWidgets.QMessageBox.warning(
+                self,
+                "Falha ao compartilhar o PDF",
+                "Não foi possível enviar o PDF ao Painel Web:\n\n{}".format(erro),
+            )
+            return
+
+        rel_id = ""
+        if isinstance(resposta, dict):
+            rel_id = str(resposta.get("id") or resposta.get("data", {}).get("id") or "")
+        if not rel_id:
+            self._set_status("Status: o Painel não devolveu o link do relatório.")
+            QtWidgets.QMessageBox.warning(
+                self,
+                "Link não recebido",
+                "O Painel Web recebeu o PDF, mas não devolveu o identificador do "
+                "relatório compartilhado. Tente novamente.",
+            )
+            return
+
+        link = "{}/relatorio/{}".format(url_painel, rel_id)
+        clipboard = QtWidgets.QApplication.clipboard()
+        if clipboard is not None:
+            clipboard.setText(link)
+        self._set_status("Status: link do relatório copiado — {}".format(link))
+        QtWidgets.QMessageBox.information(
+            self,
+            "Relatório compartilhado",
+            "Link do relatório copiado:\n\n{}\n\nQualquer pessoa com o link pode "
+            "abrir o PDF no navegador (página pública do Painel Web).".format(link),
+        )
+
     def _pos_sucesso(self, arquivos, formato, pasta, titulo):
+        self.ultimos_arquivos = list(arquivos or [])
         self._set_status(
             "Status: {} arquivo(s) exportado(s) em {}.".format(len(arquivos), pasta)
         )

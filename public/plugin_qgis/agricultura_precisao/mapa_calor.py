@@ -11,7 +11,7 @@ qt_compat.criar_raster_shader() (compatível com QGIS 3.x/Qt5 e 4.x/Qt6).
 Arquivos são gravados na SUBPASTA de execução (nova_pasta_execucao),
 mesmo padrão da Análise de Terreno — nunca sobrescreve arquivo aberto.
 
-v1.4.0: gerar_zona_critica() — polígono(s) com contorno VERMELHO
+v1.3.1: gerar_zona_critica() — polígono(s) com contorno VERMELHO
 semitransparente sobre as áreas de vigor muito baixo (índice < -0.30,
 a faixa crítica da rampa). A zona é gerada por polygonize da máscara
 crítica, gravada em GeoPackage na mesma subpasta de execução, carregada
@@ -294,3 +294,138 @@ def _normalizar_mascara(array):
         return saida.astype(np.float32)
     normalizado = 2.0 * (array - vmin) / (vmax - vmin) - 1.0
     return normalizado.astype(np.float32)
+
+
+def gerar_zona_critica(
+    array,
+    extent_tupla,
+    pasta_execucao,
+    authid="",
+    limiar=-0.30,
+    nome_camada="Zona crítica (vigor muito baixo)",
+):
+    """Zona crítica VERMELHA semitransparente sobre o mapa de calor (v1.3.1).
+
+    Recorta do array do índice os pixels de vigor muito baixo
+    (índice < limiar, padrão -0.30 — faixa vermelha da rampa), grava a
+    máscara binária em GeoTIFF na subpasta de execução, vetoriza com
+    gdal.Polygonize para um GeoPackage e carrega a camada no QGIS por cima
+    do mapa de calor: preenchimento vermelho transparente + contorno
+    vermelho forte, para os pontos críticos ficarem evidentes.
+
+    Qt6/QGIS4: o estilo usa QgsFillSymbol.createSimple com cores em texto
+    (nunca setFillColor de QgsLayoutItemShape, que não existe no Qt6).
+
+    Retorna (QgsVectorLayer, caminho_gpkg, "") quando há zona crítica;
+    (None, None, "") quando o talhão NÃO tem área crítica (não é erro);
+    (None, None, motivo_em_português) em falha.
+    """
+    if array is None:
+        return None, None, "sem valores do índice para delimitar a zona crítica"
+    try:
+        arr = np.asarray(array, dtype=np.float32)
+    except Exception:
+        return None, None, "valores do índice corrompidos no cache da sessão"
+    if arr.ndim != 2 or arr.shape[0] < 1 or arr.shape[1] < 1:
+        return None, None, "valores do índice vazios"
+    if not extent_tupla or len(extent_tupla) != 4:
+        return None, None, "sem a extensão geográfica do voo"
+    try:
+        xmin, ymin, xmax, ymax = (float(v) for v in extent_tupla)
+    except (TypeError, ValueError):
+        return None, None, "extensão geográfica do voo inválida"
+    if xmax <= xmin or ymax <= ymin:
+        return None, None, "extensão geográfica do voo inválida"
+
+    # Máscara binária: 1 = vigor muito baixo (zona crítica), 0 = resto
+    mascara = np.zeros(arr.shape, dtype=np.uint8)
+    mascara[np.isfinite(arr) & (arr < float(limiar))] = 1
+    if not mascara.any():
+        return None, None, ""  # sem área crítica — não é erro
+
+    os.makedirs(pasta_execucao, exist_ok=True)
+    caminho_gpkg = os.path.join(pasta_execucao, "zona_critica.gpkg")
+    try:
+        from osgeo import gdal, ogr, osr
+    except Exception as exc:  # noqa: BLE001 — mensagem ao usuário
+        return None, None, "GDAL/OGR indisponível nesta instalação do QGIS ({})".format(exc)
+
+    try:
+        # A pasta de execução é nova a cada execução, mas por segurança
+        # remove um GeoPackage anterior antes de recriar.
+        if os.path.exists(caminho_gpkg):
+            try:
+                ogr.GetDriverByName("GPKG").DeleteDataSource(caminho_gpkg)
+            except Exception:
+                pass
+
+        altura, largura = arr.shape
+        driver = gdal.GetDriverByName("GTiff")
+        if driver is None:
+            return None, None, "Driver GTiff indisponível nesta instalação do QGIS"
+        caminho_mask = os.path.join(pasta_execucao, "zona_critica_mascara.tif")
+        ds = driver.Create(caminho_mask, largura, altura, 1, gdal.GDT_Byte)
+        if ds is None:
+            return None, None, "não foi possível criar a máscara da zona crítica"
+        ds.SetGeoTransform(
+            [xmin, (xmax - xmin) / largura, 0.0, ymax, 0.0, -(ymax - ymin) / altura]
+        )
+        if authid:
+            try:
+                ds.SetProjection(authid)
+            except Exception:
+                pass  # sem CRS válido: vetor sem projeção
+        banda = ds.GetRasterBand(1)
+        banda.WriteArray(mascara)
+        banda.FlushCache()
+
+        srs = None
+        if authid:
+            srs = osr.SpatialReference()
+            try:
+                srs.SetFromUserInput(authid)
+            except Exception:
+                srs = None
+
+        driver_vec = ogr.GetDriverByName("GPKG")
+        ds_vec = driver_vec.CreateDataSource(caminho_gpkg) if driver_vec else None
+        if ds_vec is None:
+            ds = None
+            return None, None, "não foi possível criar o GeoPackage da zona crítica"
+        camada_ogr = ds_vec.CreateLayer("zona_critica", srs, ogr.wkbPolygon)
+        camada_ogr.CreateField(ogr.FieldDefn("valor", ogr.OFTInteger))
+        # Passando a própria banda como máscara, só os pixels == 1 viram
+        # polígonos (o resto da máscara — valor 0 — é ignorado).
+        gdal.Polygonize(banda, banda, camada_ogr, 0)
+        camada_ogr = None
+        ds_vec = None
+        ds = None
+        try:
+            os.remove(caminho_mask)
+        except OSError:
+            pass
+    except Exception as exc:  # noqa: BLE001 — mensagem ao usuário
+        return None, None, "falha ao vetorizar a zona crítica ({})".format(exc)
+
+    camada = QgsVectorLayer(
+        "{}|layername=zona_critica".format(caminho_gpkg), nome_camada
+    )
+    if not camada.isValid():
+        return None, None, "zona crítica criada, mas inválida no QGIS"
+    try:
+        simbolo = QgsFillSymbol.createSimple(
+            {
+                "color": "215,25,28,90",  # vermelho semitransparente
+                "outline_color": "#d7191c",
+                "outline_width": "0.8",
+                "outline_width_unit": "MM",
+            }
+        )
+        camada.setRenderer(QgsSingleSymbolRenderer(simbolo))
+        camada.setOpacity(0.55)
+        camada.triggerRepaint()
+    except Exception:
+        pass  # estilo é melhor-esforço: mantém a camada com o símbolo padrão
+
+    QgsProject.instance().addMapLayer(camada, True)
+    return camada, caminho_gpkg, ""
