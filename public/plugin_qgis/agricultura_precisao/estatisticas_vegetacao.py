@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-Estatísticas de vigor por faixa (v1.3.0) — usadas pelo relatório de
+Estatísticas de vigor por faixa (v1.3.2) — usadas pelo relatório de
 vegetação para mostrar, além da média, mínimo/máximo/desvio-padrão/
 mediana do índice e a área (% e hectares) de cada faixa de vigor, no
 mesmo estilo dos relatórios de terreno ("{:.1f}% da área ({:.2f} ha)").
@@ -8,6 +8,14 @@ mesmo estilo dos relatórios de terreno ("{:.1f}% da área ({:.2f} ha)").
 As faixas são as MESMAS da legenda do relatório e da rampa do mapa de
 calor (mapa_calor.py.FAIXAS_VIGOR): vermelho → amarelo → verde =
 baixo → alto vigor, no índice normalizado -1..1.
+
+Novidades v1.3.2 (anomalias dos relatórios):
+- percentual_nodata(): % de pixels sem dados (NoData/borda branca do
+  ortomosaico) — alimenta o item "Sem dados (x%)" da legenda.
+- estatisticas_indice() agora EXCLUI os pixels de borda da área válida
+  (vizinhos de NoData, erodidos por 8-vizinhança) antes de calcular
+  mín/máx/média/desvio/mediana. Esses "pixels sujos" de contorno eram os
+  responsáveis pelos extremos saturados em exatamente -1 e 1.
 
 Funções puras (numpy) — sem dependência do QGIS — para poderem rodar
 sobre os arrays amostrados por ler_array_indice() na vegetacao_dialog.
@@ -30,16 +38,69 @@ ROTULOS_FAIXAS = [
 LIMITES_FAIXAS = [(-1.0, -0.30), (-0.30, -0.05), (-0.05, 0.15), (0.15, 0.30), (0.30, 1.0)]
 
 
-def estatisticas_indice(array):
+def percentual_nodata(array):
+    """% de pixels SEM dados (NaN/nodata) no array do índice (0.0 a 100.0).
+
+    NaN no array vem da borda preta/nula do ortomosaico e de pixels
+    NoData das bandas RGB — é o que o mapa de calor pinta de branco.
+    Array vazio/None → 100.0 (nada é dado válido).
+    """
+    if array is None:
+        return 100.0
+    arr = np.asarray(array, dtype=np.float32)
+    if arr.size == 0:
+        return 100.0
+    validos = int(np.count_nonzero(np.isfinite(arr)))
+    return 100.0 * (arr.size - validos) / arr.size
+
+
+def _mascara_sem_borda(mascara_validos):
+    """Erosão da máscara de válidos: remove pixels que tocam NoData.
+
+    Os pixels válidos imediatamente vizinhos de NoData/borda (8-vizinhança)
+    carregam mistura de solo/nulo do ortomosaico e saturações os extremos
+    do índice em exatamente -1/1. Erodir a máscara 1 pixel elimina esse
+    contorno sujo das estatísticas. Imagens pequenas (<= 3 px de lado)
+    voltam sem erosão para não zerar a amostra.
+    """
+    if mascara_validos.size == 0 or not mascara_validos.any():
+        return mascara_validos
+    altura, largura = mascara_validos.shape
+    if altura < 3 or largura < 3:
+        return mascara_validos
+    p = np.pad(mascara_validos, 1, mode="constant", constant_values=False)
+    interna = mascara_validos.copy()
+    for dy in (-1, 0, 1):
+        for dx in (-1, 0, 1):
+            if dy == 0 and dx == 0:
+                continue
+            interna &= p[
+                1 + dy : 1 + dy + altura,
+                1 + dx : 1 + dx + largura,
+            ]
+    return interna
+
+
+def estatisticas_indice(array, excluir_borda=True):
     """Média, mínimo, máximo, desvio-padrão e mediana do índice (-1..1).
 
-    Ignora NaN (borda/nodata do ortomosaico). Retorna None quando não há
-    pixels válidos.
+    Ignora NaN (borda/nodata do ortomosaico). Com excluir_borda=True
+    (padrão v1.3.2) também ignora os pixels válidos VIZINHOS de NoData —
+    a borda suja que satura mín/máx em exatamente -1 e 1. Se a erosão
+    esvaziar a amostra, cai para os pixels válidos simples.
+    Retorna None quando não há pixels válidos.
     """
     arr = np.asarray(array, dtype=np.float32)
     if arr.size == 0:
         return None
-    validos = arr[np.isfinite(arr)]
+    mascara = np.isfinite(arr)
+    if not mascara.any():
+        return None
+    if excluir_borda:
+        interna = _mascara_sem_borda(mascara)
+        if interna.any():
+            mascara = interna
+    validos = arr[mascara]
     if validos.size == 0:
         return None
     return {
@@ -49,6 +110,7 @@ def estatisticas_indice(array):
         "desvio": float(np.std(validos)),
         "mediana": float(np.median(validos)),
         "pixels": int(validos.size),
+        "nodata_percentual": percentual_nodata(arr),
     }
 
 
@@ -101,6 +163,7 @@ def area_por_faixa_vigor(array, pixel_ha=None):
     Retorna lista de dicts na MESMA ordem das faixas da legenda:
     [{"nome", "cor", "faixa": (lo, hi), "pixels", "percentual",
       "area_ha"}, ...] — apenas as faixas com pelo menos 1 pixel.
+    Percentuais são relativos aos pixels VÁLIDOS (sem NoData).
     """
     arr = np.asarray(array, dtype=np.float32)
     validos = arr[np.isfinite(arr)]
@@ -139,10 +202,16 @@ def estatisticas_completas_indice(array, raster_layer=None, extent_tupla=None):
     É o formato consumido pelo relatório de vegetação:
     {"estatisticas": estatisticas_indice(array)|None,
      "faixas": area_por_faixa_vigor(array, pixel_ha),
-     "area_total_ha": float|None}
+     "area_total_ha": float|None,
+     "nodata_percentual": float (v1.3.2 — legenda "Sem dados (x%)")}
     """
     if array is None:
-        return {"estatisticas": None, "faixas": [], "area_total_ha": None}
+        return {
+            "estatisticas": None,
+            "faixas": [],
+            "area_total_ha": None,
+            "nodata_percentual": 100.0,
+        }
     arr = np.asarray(array, dtype=np.float32)
     altura, largura = arr.shape if arr.ndim == 2 else (0, 0)
     pixel_ha = _pixel_ha_da_resolucao(
@@ -156,4 +225,5 @@ def estatisticas_completas_indice(array, raster_layer=None, extent_tupla=None):
         "estatisticas": estatisticas_indice(arr),
         "faixas": faixas,
         "area_total_ha": area_total,
+        "nodata_percentual": percentual_nodata(arr),
     }
