@@ -111,7 +111,14 @@ def _gravar_tiff(caminho, array, extent_tupla, authid, nodata=-9999.0):
                 pass  # sem CRS válido no ortomosaico: raster sem projeção
         banda = ds.GetRasterBand(1)
         banda.SetNoDataValue(float(nodata))
-        banda.WriteArray(array)
+        # v1.4.0: NaN (borda/sombra do ortomosaico) é convertido para o
+        # NoData declarado do GeoTIFF. Antes o NaN era gravado como pixel
+        # inválido FORA do NoData e o QGIS renderizava essas áreas em
+        # BRANCO no mapa de calor, sem explicação na legenda. Agora o
+        # pixel é NoData de verdade (não é renderizado) e a % da área sem
+        # dados entra na legenda do relatório ("Sem dados").
+        dados = np.where(np.isfinite(array), array, np.float32(nodata)).astype(np.float32)
+        banda.WriteArray(dados)
         banda.FlushCache()
         ds = None
         return True, ""

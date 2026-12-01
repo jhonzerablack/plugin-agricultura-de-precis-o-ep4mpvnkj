@@ -1,9 +1,13 @@
 # -*- coding: utf-8 -*-
 """
-Tabela comparativa dos relatórios (v1.2.0) — itens de texto coloridos
+Tabelas dos relatórios (v1.2.0 → v1.4.0) — itens de texto coloridos
 montados como linhas do layout (mesma gramática visual dos relatórios
 de terreno). Funções com prefixo "_" são internas ao pacote, mas são
 reutilizadas por relatorio_vegetacao.py.
+
+v1.4.0: _linha_tabela_n() — linha de tabela com N células (para o
+comparativo de três ou mais voos: primeira coluna = índice, colunas
+do meio = um voo cada, última = variação 1º → último).
 """
 
 
@@ -26,6 +30,38 @@ def _linha_tabela(layout, x, y, w, celulas, negrito=False, cor_delta=None):
     for i, texto in enumerate(celulas):
         rot = _rotulo(layout, str(texto), 7.5, cores[i], negrito=negrito)
         _posicionar(rot, xs[i], y, larguras[i], 5)
+
+
+def _linha_tabela_n(layout, x, y, w, celulas, negrito=False, cor_delta=False,
+                    cor_primaria="#222222"):
+    """Linha de tabela com N células (comparativo de 3+ voos — v1.4.0).
+
+    A 1ª coluna (índice) fica com 16% da largura; as demais dividem o
+    resto igualmente. Com cor_delta=True, a ÚLTIMA célula (variação entre
+    o primeiro e o último voo) sai em verde (≥0) ou vermelho (<0).
+    """
+    from .relatorio_mapa import _rotulo, _posicionar
+
+    n = max(1, len(celulas))
+    w_primeira = w * 0.16
+    w_demais = (w - w_primeira) / (n - 1) if n > 1 else 0.0
+    xs = [x + w_primeira + i * w_demais for i in range(n - 1)]
+
+    cores = [cor_primaria] * n
+    if cor_delta and n >= 2:
+        try:
+            bruto = str(celulas[-1])
+            delta = float(bruto.replace("↑", "").replace("↓", "")
+                          .replace("→", "").strip())
+            cores[-1] = "#1a9641" if delta >= 0 else "#d7191c"
+        except ValueError:
+            pass
+
+    for i, texto in enumerate(celulas):
+        xi = x if i == 0 else xs[i - 1]
+        wi = w_primeira if i == 0 else w_demais
+        rot = _rotulo(layout, str(texto), 7.5, cores[i], negrito=negrito)
+        _posicionar(rot, xi, y, wi, 5)
 
 
 def _montar_tabela(layout, x, y, w, titulo):
