@@ -28,8 +28,10 @@ from qgis.core import (
     QgsFillSymbol,
     QgsGeometry,
     QgsLineSymbol,
+    QgsPointXY,
     QgsProject,
     QgsSingleSymbolRenderer,
+    QgsUnitTypes,
     QgsVectorLayer,
 )
 
@@ -96,12 +98,12 @@ def _linhas_retangulo(crs_obj, extent_tupla, ang_graus, passo):
     xmin, ymin, xmax, ymax = (float(v) for v in extent_tupla)
     w = xmax - xmin
     h = ymax - ymin
-    # distância perpendicular entre linhas, em unidades do mapa:
-    # quando o CRS não é métrico, usa 1/40 do lado menor como passo default
-    if passo and passo > 0:
-        passo_mapa = passo
-    else:
-        passo_mapa = min(w, h) / 40.0
+    # distância perpendicular entre linhas, em unidades do mapa.
+    # O chamador converte o passo de METROS para unidades do CRS (ver
+    # gerar_linhas_operacionais): em CRS geográfico (graus) isso ficaria
+    # absurdo (0.5 m "reprojetado" viraria 0.5 grau ≈ 55 km) — por isso o
+    # gerador reprojeta a extensão para UTM 22S (EPSG:31982, métrico) e
+    # gera as linhas LÁ, nunca aplicando passo em graus.
 
     rad = math.radians(ang_graus)
     dx, dy = math.cos(rad), math.sin(rad)
@@ -167,6 +169,36 @@ def gerar_linhas_operacionais(
     except (TypeError, ValueError):
         return None, None, "espaçamento inválido (informe em metros, ex.: 0.5)"
 
+    # CRS PROJETADO (métrico): o passo do usuário é sempre em METROS, e o
+    # provider "memory" do QGIS só aceita nome WKB exato ("LineString?").
+    # Em CRS geográfico (graus) o passo em metros não tem correspondência
+    # direta (1 grau ≈ 111 km) — em vez de aplicar um passo absurdo em
+    # graus, reprojeta a extensão para UTM 22S (EPSG:31982, métrico, CRS de
+    # referência do projeto), gera as linhas lá e reprojeta de volta.
+    from qgis.core import QgsCoordinateReferenceSystem, QgsCoordinateTransform
+
+    crs_fonte = QgsCoordinateReferenceSystem(authid) if authid else None
+    crs_metros = crs_fonte
+    if crs_metros is None or not crs_metros.isValid() or crs_metros.mapUnits() != (
+        QgsUnitTypes.DistanceMeters
+    ):
+        crs_metros = QgsCoordinateReferenceSystem("EPSG:31982")
+    if not crs_metros.isValid():
+        crs_metros = QgsCoordinateReferenceSystem("EPSG:4326")
+
+    authid_metros = crs_metros.authid() or authid
+    if crs_fonte and crs_fonte.isValid() and crs_fonte.authid() != authid_metros:
+        transf_ida = QgsCoordinateTransform(crs_fonte, crs_metros, QgsProject.instance())
+        transf_volta = QgsCoordinateTransform(crs_metros, crs_fonte, QgsProject.instance())
+        canto1 = transf_ida.transform(QgsPointXY(xmin, ymin))
+        canto2 = transf_ida.transform(QgsPointXY(xmax, ymax))
+        xmin_m, xmax_m = sorted((canto1.x(), canto2.x()))
+        ymin_m, ymax_m = sorted((canto1.y(), canto2.y()))
+        extent_m = (xmin_m, ymin_m, xmax_m, ymax_m)
+    else:
+        transf_volta = None
+        extent_m = (xmin, ymin, xmax, ymax)
+
     os.makedirs(pasta_execucao, exist_ok=True)
     try:
         from osgeo import gdal, ogr, osr
@@ -175,6 +207,14 @@ def gerar_linhas_operacionais(
 
     caminho_gpkg = os.path.join(pasta_execucao, "linhas_operacionais.gpkg")
     try:
+        # 1) gera as linhas no CRS MÉTRICO (passo em metros é exato aqui)
+        geoms_m = _linhas_retangulo(crs_metros, extent_m, angulo_graus, passo)
+
+        # 2) volta para o CRS de origem (quando houve reprojeção)
+        if transf_volta is not None:
+            geoms_m = [g.transform(transf_volta) for g in geoms_m]
+
+        # 3) grava no GeoPackage no CRS ORIGINAL do projeto
         if os.path.exists(caminho_gpkg):
             try:
                 ogr.GetDriverByName("GPKG").DeleteDataSource(caminho_gpkg)
@@ -188,16 +228,6 @@ def gerar_linhas_operacionais(
                 srs.SetFromUserInput(authid)
             except Exception:
                 srs = None
-        # CRS métrico? (UTM etc.) — se não for, o passo em metros não se
-        # aplica e caímos para fração do extent (aviso fica nos atributos)
-        unidade_m = 1.0
-        if srs is not None:
-            try:
-                if srs.GetLinearUnits() and abs(srs.GetLinearUnits() - 1.0) > 1e-3:
-                    unidade_m = srs.GetLinearUnits()  # pés etc.
-            except Exception:
-                pass
-        passo_unid = passo / max(unidade_m, 1e-9)
 
         driver_vec = ogr.GetDriverByName("GPKG")
         ds_vec = driver_vec.CreateDataSource(caminho_gpkg) if driver_vec else None
@@ -208,7 +238,7 @@ def gerar_linhas_operacionais(
         camada_ogr.CreateField(ogr.FieldDefn("espacamento_m", ogr.OFTReal))
         camada_ogr.CreateField(ogr.FieldDefn("angulo_graus", ogr.OFTReal))
 
-        for geom in _linhas_retangulo(None, (xmin, ymin, xmax, ymax), angulo_graus, passo_unid):
+        for geom in geoms_m:
             feat = ogr.Feature(camada_ogr.GetLayerDefn())
             feat.SetField("classe", classe)
             feat.SetField("espacamento_m", float(passo))

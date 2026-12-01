@@ -177,9 +177,10 @@ def _carregar_camada_poligonos(caminho_gpkg, nome_tabela, nome_camada, cor, wkbs
     except Exception:
         ok_campo = False
 
+    total_ha = 0.0  # inicializado antes do try: no caminho de exceção o
+    # retorno (camada, total_ha) não pode referenciar nome indefinido
     try:
         camada.startEditing()
-        total_ha = 0.0
         idx = camada.fields().indexOf("area_ha") if ok_campo else -1
         for wkb in wkbs:
             area_ha = _area_ha_de_wkb(wkb, camada.crs().authid())

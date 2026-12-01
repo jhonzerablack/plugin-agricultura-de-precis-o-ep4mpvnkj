@@ -84,6 +84,11 @@ def _media_desvio_local(arr, meia_janela=2):
     return media.astype(np.float32), desvio.astype(np.float32), cont.astype(np.int32)
 
 
+# nota de revisão v1.4.0: variável _soma (def antigo) e o bloco repetido
+# "correção simples" que existiam aqui foram REMOVIDOS — eram código morto;
+# a única função de janela usada é _soma_janela (cumsum 2D correta).
+
+
 def detectar_daninhas(
     array,
     extent_tupla,
