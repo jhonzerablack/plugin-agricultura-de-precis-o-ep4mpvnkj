@@ -11,6 +11,12 @@ qt_compat.criar_raster_shader() (compatível com QGIS 3.x/Qt5 e 4.x/Qt6).
 Arquivos são gravados na SUBPASTA de execução (nova_pasta_execucao),
 mesmo padrão da Análise de Terreno — nunca sobrescreve arquivo aberto.
 
+v1.4.0: gerar_zona_critica() — polígono(s) com contorno VERMELHO
+semitransparente sobre as áreas de vigor muito baixo (índice < -0.30,
+a faixa crítica da rampa). A zona é gerada por polygonize da máscara
+crítica, gravada em GeoPackage na mesma subpasta de execução, carregada
+no QGIS por cima do mapa de calor e incluída no PDF de vegetação.
+
 v1.3.0: recriar_mapa_de_array() — regenera o GeoTIFF do mapa de calor a
 partir do array de índice guardado no cache da sessão, sem precisar do
 ortomosaico de origem. É o caminho usado quando o QGIS já destruiu a
@@ -23,9 +29,12 @@ import os
 import numpy as np
 from qgis.core import (
     QgsColorRampShader,
+    QgsFillSymbol,
     QgsProject,
     QgsRasterLayer,
     QgsSingleBandPseudoColorRenderer,
+    QgsSingleSymbolRenderer,
+    QgsVectorLayer,
 )
 from qgis.PyQt.QtGui import QColor
 

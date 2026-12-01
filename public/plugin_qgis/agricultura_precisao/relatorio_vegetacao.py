@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """
 Relatório de Vegetação e relatório comparativo (série temporal) do Plugin
-Agricultura de Precisão — v1.3.0.
+Agricultura de Precisão — v1.4.0.
 
 Reutiliza a mesma gramática visual dos relatórios de terreno
 (relatorio_mapa.py): página A4 paisagem, cabeçalho verde-campo, mapa
@@ -189,6 +189,82 @@ def _resumo_ciente_cultura(indice, valor, cultura=None, estagio=None):
     return "{} {}".format(cabeca, _interpretacao(indice, valor))
 
 
+# ---------------------------------------------------------------------------
+# Caixa de diagnóstico (v1.4.0) — destaque colorido conforme o pior quadro
+# ---------------------------------------------------------------------------
+COR_DIAG_CRITICO = "#d7191c"   # vermelho — ação imediata
+COR_DIAG_ATENCAO = "#fdae61"   # amarelo — atenção
+COR_DIAG_BOM = "#1a9641"       # verde — saudável
+
+DIAGNOSTICO_NIVEIS = {
+    "critico": (
+        "AÇÃO IMEDIATA",
+        COR_DIAG_CRITICO,
+        "#ffffff",
+        "Vigor CRÍTICO no índice {rotulo}: grande parte da área com estresse "
+        "severo. Vistorie as zonas vermelhas do mapa — verifique irrigação, "
+        "nutrientes, pragas ou doenças.",
+    ),
+    "atencao": (
+        "ATENÇÃO",
+        COR_DIAG_ATENCAO,
+        "#4a2b00",
+        "Vigor abaixo do esperado no índice {rotulo}: áreas em declínio. "
+        "Monitore as zonas amarelas/vermelhas e repita o voo em 7 a 10 dias "
+        "para confirmar a tendência.",
+    ),
+    "bom": (
+        "SAUDÁVEL",
+        COR_DIAG_BOM,
+        "#ffffff",
+        "Vigor BOM no índice {rotulo}: vegetação fotossinteticamente ativa. "
+        "Mantenha o monitoramento nas próximas datas de voo.",
+    ),
+}
+
+
+def _nivel_diagnostico(media):
+    """Nível de diagnóstico pela média do índice (None quando sem média)."""
+    if not isinstance(media, (int, float)) or isinstance(media, bool):
+        return None
+    if media < -0.30:
+        return "critico"
+    if media < 0.15:
+        return "atencao"
+    return "bom"
+
+
+def _adicionar_caixa_diagnostico(layout, indice, media, x, y, w):
+    """Caixa de diagnóstico em destaque (v1.4.0) na coluna direita.
+
+    Cor de fundo conforme o pior quadro do índice: vermelho (crítico),
+    amarelo (atenção) ou verde (bom), com recomendação curta por índice.
+    O estilo da forma é aplicado por _caixa de relatorio_mapa (que usa
+    qt_compat.aplicar_estilo_forma — nunca setFillColor direto).
+
+    Retorna o y final da caixa.
+    """
+    nivel = _nivel_diagnostico(media)
+    if nivel is None:
+        return y
+    rotulo = ROTULOS_INDICES.get(indice, str(indice).upper())
+    titulo, cor_fundo, cor_texto, recomendacao = DIAGNOSTICO_NIVEIS[nivel]
+
+    from .relatorio_mapa import _caixa
+
+    altura = 22
+    _caixa(layout, cor_fundo, x, y, w, altura)
+    rot_titulo = _rotulo(
+        layout,
+        "DIAGNÓSTICO — {}: {}".format(rotulo, titulo),
+        8.5, cor_texto, negrito=True,
+    )
+    _posicionar(rot_titulo, x + 2.5, y + 2, w - 5, 5)
+    rot_recom = _rotulo(layout, recomendacao.format(rotulo=rotulo), 7.5, cor_texto)
+    _posicionar(rot_recom, x + 2.5, y + 8, w - 5, 13)
+    return y + altura
+
+
 def _linha_5(layout, x, y, w, celulas, negrito=False):
     """Linha de tabela com 5 células (estatísticas: mín/máx/média/desvio/mediana)."""
     larguras = (w * 0.20, w * 0.20, w * 0.20, w * 0.20, w * 0.20)
@@ -369,6 +445,7 @@ def gerar_relatorio_vegetacao(
     estatisticas=None,
     faixas_vigor=None,
     area_total_ha=None,
+    camada_zona=None,
     cultura=None,
     estagio_cultural=None,
 ):
@@ -388,6 +465,8 @@ def gerar_relatorio_vegetacao(
     faixas_vigor:  lista de estatisticas_vegetacao.area_por_faixa_vigor()
                    (percentual + hectares por faixa — alimenta a legenda).
     area_total_ha: área total analisada em hectares (carimbo).
+    camada_zona:   QgsVectorLayer da zona crítica (mapa_calor.py — v1.4.0);
+                   desenhada semitransparente por cima do mapa de calor.
     cultura:       cultura cadastrada da talha / escolhida no diálogo
                    (ex.: "Soja") — deixa o resumo ciente do estágio.
     estagio_cultural: estágio da lavoura ("Inicial", "Pleno", ...).
@@ -435,7 +514,11 @@ def gerar_relatorio_vegetacao(
     # - rodapé em 200..210 (faixa própria, sem contato com os blocos).
     x_mapa, y_mapa, w_mapa, h_mapa = 10, 24, 190, 128
     extent_final = _extensao_valida(extent, camada_mapa)
-    mapa = _criar_mapa(layout, [camada_mapa], extent_final, x_mapa, y_mapa, w_mapa, h_mapa)
+    # Zona crítica semitransparente por cima do mapa (v1.4.0), quando gerada
+    camadas_mapa = [camada_mapa]
+    if camada_zona is not None and camada_viva(camada_zona):
+        camadas_mapa.append(camada_zona)
+    mapa = _criar_mapa(layout, camadas_mapa, extent_final, x_mapa, y_mapa, w_mapa, h_mapa)
     _adicionar_norte(layout, x_mapa + w_mapa - 18, y_mapa + 4)
     _adicionar_escala(layout, mapa, x_mapa + 4, y_mapa + h_mapa + 3, w=70, h=12)
 
@@ -488,7 +571,12 @@ def gerar_relatorio_vegetacao(
         medias = dict(medias)
         medias.setdefault(indice, media_indice)
     if medias and isinstance(estatisticas, dict) and estatisticas:
-        _tabela_medias(layout, medias, x_col, fim_legenda + 4, w_col)
+        fim_bloco = _tabela_medias(layout, medias, x_col, fim_legenda + 4, w_col)
+    else:
+        fim_bloco = fim_legenda
+
+    # Caixa de diagnóstico colorida (v1.4.0) — destaque conforme o pior quadro
+    _adicionar_caixa_diagnostico(layout, indice, media_indice, x_col, fim_bloco + 4, w_col)
 
     _adicionar_rodape(
         layout,
@@ -556,7 +644,7 @@ def gerar_relatorio_comparativo(
     if formato in ("jpg", "jpeg"):
         formato = "jpg"
 
-    indice = _indice_comparativo()
+    indice = _indice_comparativo(indice)
     rotulo = ROTULOS_INDICES.get(indice, "VARI")
     titulo = "Comparativo de Vigor — {} entre Voos".format(rotulo)
     subtitulo = "Talhão: {}".format(voos[0].get("talha", "Talhão sem nome"))
