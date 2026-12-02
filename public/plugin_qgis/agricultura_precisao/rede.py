@@ -33,7 +33,7 @@ USER_AGENT_BASE = "QGIS-Plugin-AgriculturaPrecisao"
 BASE_URL_PADRAO = "https://plugin-agricultura-de-precisao-4a23d.shrd01.internal.goskip.dev"
 
 # Mantido em sincronia com metadata.txt (atualizado a cada versão).
-VERSAO_PLUGIN = "1.3.1"
+VERSAO_PLUGIN = "1.4.0"
 
 
 def _descricao_erro_rede(ex):

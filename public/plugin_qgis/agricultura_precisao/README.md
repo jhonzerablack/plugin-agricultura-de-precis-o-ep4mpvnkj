@@ -1,4 +1,4 @@
-# Plugin Agricultura de Precisão para QGIS 3.x / 4.x (v1.3.1)
+# Plugin Agricultura de Precisão para QGIS 3.x / 4.x (v1.4.0)
 
 Este plugin tem **dois módulos**:
 
@@ -9,6 +9,19 @@ Este plugin tem **dois módulos**:
 
 ## Módulo 1 — Índices de Vegetação Calculados:
 
+> **Novo na v1.4.0**: a aba **Índices de Vegetação** ganhou **saídas
+> vetoriais** — poligonização das áreas afetadas/não afetadas, linhas
+> operacionais de plantio/pulverização e demarcação de possíveis plantas
+> daninhas — com os totais (hectares, nº de linhas e espaçamento) no
+> carimbo do PDF; o relatório de vegetação mostra **legenda "Sem dados (x%)"
+>** (pixels NoData/borda) e **aviso de divergência de cultura** quando a
+> cultura escolhida difere da cadastrada do talhão; o **comparativo de 3 ou
+> mais voos** traz tabela com todos os voos, bloco **"Explicação técnica"**
+> (o que cada índice mede e como ler a variação) e bloco **"Tendência
+> histórica"** (evolução de cada índice ao longo da série — piorou/
+> melhorou/manteve); e o **rótulo do talhão no mapa não é mais truncado**
+> ("Soja Norte" completo no cabeçalho do PDF).
+>
 > **Novo na v1.3.1**: **zona crítica vermelha semitransparente** no mapa de
 > calor (QGIS e PDF) delimitando os pontos de vigor muito baixo; **caixa de
 > diagnóstico colorida** no PDF (vermelho = crítico, amarelo = atenção,

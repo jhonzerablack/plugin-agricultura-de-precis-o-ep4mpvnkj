@@ -49,7 +49,7 @@ from .qt_compat import (
     aplicar_texto_como_texto,
 )
 
-VERSAO_PLUGIN = "1.3.1"
+VERSAO_PLUGIN = "1.4.0"
 COR_HEADER = "#2e5d34"  # verde-campo do cabeçalho
 COR_SUAVE = "#5a6b5d"   # cinza-esverdeado dos textos auxiliares
 CREDITOS = "Plugin Agricultura de Precisão v{} · Classes de relevo Embrapa".format(VERSAO_PLUGIN)
@@ -111,12 +111,83 @@ def _nova_pagina_a4_paisagem(nome):
 
 
 def _adicionar_cabecalho(layout, titulo, subtitulo):
-    """Faixa verde superior com o título da análise e o nome do talhão."""
+    """Faixa verde superior com o título da análise e o nome do talhão.
+
+    v1.4.0: a faixa de texto vai até a borda direita da página (menos a
+    área da rosa dos ventos), e o rótulo tem quebra automática — o nome
+    do talhão não é mais truncado ("Soja Norte" inteiro, não "S Norte").
+    """
     _caixa(layout, COR_HEADER, 0, 0, LARGURA_PAGINA, 16, cor_borda=COR_HEADER)
     rot_titulo = _rotulo(layout, titulo, 13, "#ffffff", negrito=True)
-    _posicionar(rot_titulo, 10, 2.5, LARGURA_PAGINA - 60, 7)
+    _posicionar(rot_titulo, 10, 2.5, LARGURA_PAGINA - 30, 7)
+    _ajustar_fonte_uma_linha(rot_titulo, titulo, LARGURA_PAGINA - 30)
     rot_sub = _rotulo(layout, subtitulo, 9, "#e8f2e6")
-    _posicionar(rot_sub, 10, 9.5, LARGURA_PAGINA - 60, 5)
+    _posicionar(rot_sub, 10, 9.5, LARGURA_PAGINA - 30, 5)
+    _ajustar_fonte_uma_linha(rot_sub, subtitulo, LARGURA_PAGINA - 30)
+
+
+def _ajustar_fonte_uma_linha(rotulo, texto, largura_mm, tamanho_inicial=13.0, minimo=7.0):
+    """Reduz o ponto do rótulo até o texto caber em UMA linha (v1.4.0).
+
+    Evita o truncamento no cabeçalho: nomes longos de talhão (ex.
+    "Soja Norte") entram inteiros, encolhendo a fonte até o limite de
+    7 pt em vez de cortar o final do texto. Nada é feito quando o texto
+    já cabe no tamanho inicial.
+    """
+    try:
+        texto = str(texto or "")
+        if not texto:
+            return
+        fonte = rotulo.font()
+        if not fonte.pointSizeF() or fonte.pointSizeF() <= 0:
+            return
+        # Largura real do texto renderizado (milímetros) — via QFontMetricsF
+        from qgis.PyQt.QtGui import QFontMetricsF
+        metricas = QFontMetricsF(fonte)
+        converter = rotulo.size(QgsLayoutSize(1, 1, UNIDADE_MM))
+        fator = converter.width() if converter and converter.width() > 0 else 1.0
+        largura_pt = largura_mm / fator
+        while metricas.horizontalAdvance(texto) > largura_pt and fonte.pointSizeF() > minimo:
+            fonte.setPointSizeF(fonte.pointSizeF() - 0.5)
+            metricas = QFontMetricsF(fonte)
+        rotulo.setFont(fonte)
+    except Exception:
+        # Nunca bloquear o relatório por um ajuste de fonte: sem o ajuste,
+        # o comportamento é o de antes (texto completo no rótulo largo).
+        pass
+
+
+def _ajustar_fonte_multilinha(rotulo, texto, largura_mm, altura_mm, tamanho_inicial=8.0, minimo=7.0):
+    """Reduz o ponto de um rótulo DE MÚLTIPLAS linhas até caber na caixa.
+
+    Conta quantas linhas o texto quebra com a fonte atual (largura da maior
+    linha vs. largura da caixa) e encolhe a fonte até o bloco caber na
+    altura disponível — o carimbo nunca corta o final do texto (v1.4.0).
+    """
+    try:
+        texto = str(texto or "")
+        if not texto:
+            return
+        fonte = rotulo.font()
+        if not fonte.pointSizeF() or fonte.pointSizeF() <= 0:
+            return
+        from qgis.PyQt.QtGui import QFontMetricsF
+        converter = rotulo.size(QgsLayoutSize(1, 1, UNIDADE_MM))
+        fator = converter.width() if converter and converter.width() > 0 else 1.0
+        largura_pt = largura_mm / fator
+        altura_pt = altura_mm / fator
+        while fonte.pointSizeF() > minimo:
+            metricas = QFontMetricsF(fonte)
+            n_linhas = 0
+            for linha in texto.split("\n"):
+                n_linhas += max(1, int(metricas.horizontalAdvance(linha) // largura_pt) + 1)
+            altura_linha = metricas.height()
+            if n_linhas * altura_linha <= altura_pt:
+                break
+            fonte.setPointSizeF(fonte.pointSizeF() - 0.5)
+        rotulo.setFont(fonte)
+    except Exception:
+        pass
 
 
 def _adicionar_rodape(layout, info_extra="", creditos=None):
@@ -282,12 +353,18 @@ def _adicionar_titulo_legenda(layout, titulo, x, y, w):
 
 
 def _adicionar_carimbo(layout, linhas, x, y, w):
-    """Carimbo de dados do relatório (origem do MDE, CRS, área, data)."""
+    """Carimbo de dados do relatório (origem do MDE, CRS, área, data).
+
+    v1.4.0: o texto inteiro entra no rótulo sem truncar — a fonte é
+    reduzida (até 7 pt) quando há muitas linhas (ex. carimbo do relatório
+    de vegetação com as saídas vetoriais) e a caixa cresce com elas.
+    """
     rot_titulo = _rotulo(layout, "Dados da análise", 9.5, COR_HEADER, negrito=True)
     _posicionar(rot_titulo, x, y, w, 6)
     texto = "\n".join(linhas)
     rot_dados = _rotulo(layout, texto, 8, "#333333")
     _posicionar(rot_dados, x, y + 7, w, 6 * len(linhas))
+    _ajustar_fonte_multilinha(rot_dados, texto, w, 6 * len(linhas), tamanho_inicial=8.0)
     return y + 7 + 6 * len(linhas)
 
 

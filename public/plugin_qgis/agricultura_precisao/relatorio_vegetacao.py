@@ -411,9 +411,18 @@ def _linhas_saidas_vetoriais(saidas_vetoriais):
 
     saida_poly = saidas_vetoriais.get("poligonizacao")
     if isinstance(saida_poly, dict) and saida_poly:
+        afetada_ha = saida_poly.get("afetada_ha")
+        nao_afetada_ha = saida_poly.get("nao_afetada_ha")
+        detalhe_poly = []
+        if afetada_ha is not None:
+            detalhe_poly.append("afetada {:.2f} ha".format(float(afetada_ha)))
+        if nao_afetada_ha is not None:
+            detalhe_poly.append("não afetada {:.2f} ha".format(float(nao_afetada_ha)))
         n_poly = saida_poly.get("n_poligonos")
         if n_poly:
-            partes.append("{} polígono(s)".format(int(n_poly)))
+            detalhe_poly.append("{} polígono(s)".format(int(n_poly)))
+        if detalhe_poly:
+            partes.append("poligonização: {}".format("; ".join(detalhe_poly)))
 
     if not partes:
         return []
@@ -545,6 +554,7 @@ def gerar_relatorio_vegetacao(
     nodata_percentual=None,
     totais_poligonizacao=None,
     saidas_vetoriais=None,
+    **kwargs,
 ):
     """Gera o relatório "Mapa de Saúde da Vegetação — <índice>".
 
@@ -572,10 +582,12 @@ def gerar_relatorio_vegetacao(
     nodata_percentual: percentual de pixels NoData (estatisticas_vegetacao.py,
                    percentual_nodata()) — inclui "Sem dados (x%)" na legenda.
     totais_poligonizacao: dict de poligonizacao.py
-                   ({"afetada_ha", "nao_afetada_ha"} — totais em ha no carimbo).
+                  ({"afetada_ha", "nao_afetada_ha"} — totais em ha no carimbo).
     saidas_vetoriais: dict agregador do vegetacao_dialog.py (v1.4.0) com os
-                   blocos "poligonizacao", "linhas" e "daninhas" — acrescenta
-                   a linha "Saídas vetoriais: ..." no carimbo (None = nada).
+                  blocos "poligonizacao", "linhas" e "daninhas" — acrescenta
+                  a linha "Saídas vetoriais: ..." no carimbo (None = nada).
+    **kwargs:      aceita parâmetros extras (futuras versões) sem TypeError;
+                  por enquanto ignorados silenciosamente.
     formato:       "png", "jpg" ou "pdf".
     """
     if camada_mapa is None:
@@ -722,9 +734,20 @@ def _tabela_comparativo(voos, chaves):
     return dados
 
 
+def _voo_tem_camada(voo):
+    """True quando o voo do cache da sessão tem camada de mapa de calor viva."""
+    try:
+        mapa = (voo or {}).get("mapa") or {}
+        for camada in mapa.values():
+            if camada_viva(camada):
+                return True
+    except Exception:
+        pass
+    return False
+
+
 def gerar_relatorio_comparativo(
-    camada_mapa_1,
-    camada_mapa_2,
+    camadas_voos,
     extent,
     voos,
     pasta_saida,
@@ -733,23 +756,25 @@ def gerar_relatorio_comparativo(
     crs_authid=None,
     indice="vari",
     voos_sessao=None,
-    camadas_voos=None,
+    **kwargs,
 ):
     """Gera o relatório comparativo (série temporal) — 2 voos ou N voos.
 
-    camada_mapa_1/2: mapas de calor de um MESMO índice nos dois voos
-                     (mapa_calor.py — cada arquivo gravado por execução).
+    camadas_voos:    camadas dos mapas de calor de um MESMO índice, uma por
+                     voo, na MESMA ordem de "voos" (mapa_calor.py — cada
+                     arquivo gravado por execução). Com 3+ voos marcados o
+                     comparativo N voos é acionado; com 2, o clássico.
     voos:            lista com os registros do histórico, mais antigo
                      primeiro (2 voos = comparativo clássico; 3+ voos =
                      comparativo com tabela de N voos — v1.4.0).
-    camadas_voos:    camadas dos mapas na MESMA ordem de "voos" (v1.4.0 —
-                     usado quando há 3+ voos; None cai no modo de 2 voos).
     voos_sessao:     série histórica do talhão (todos os voos da sessão,
                      mesmo os não marcados) — alimenta o bloco de tendência
                      do comparativo de N voos (None ignora).
     formato:         "png", "jpg" ou "pdf".
     indice:          índice dos mapas (o escolhido na aba Índices); usado
                      também para regenerar mapas de camadas mortas.
+    **kwargs:        aceita parâmetros extras (futuras versões) sem
+                     TypeError; por enquanto ignorados silenciosamente.
     """
     if len(voos) < 2:
         raise ValueError("Comparativo exige dois voos no histórico")
@@ -775,6 +800,13 @@ def gerar_relatorio_comparativo(
                 prefixo=prefixo, formato=formato, crs_authid=crs_authid,
                 indice=indice, voos_sessao=voos_sessao,
             )
+
+    # Modo clássico de 2 voos: camadas_voos é a lista [camada_1, camada_2]
+    # (ou None → 2 voos do histórico); compatível com a v1.3.1.
+    if camadas_voos is not None and len(camadas_voos) >= 2:
+        camada_mapa_1, camada_mapa_2 = camadas_voos[0], camadas_voos[1]
+    else:
+        camada_mapa_1 = camada_mapa_2 = None
 
     if camada_mapa_1 is None or camada_mapa_2 is None:
         raise ValueError(
@@ -858,6 +890,245 @@ def gerar_relatorio_comparativo(
     )
 
     return _exportar(layout, pasta_saida, prefixo, formato)
+
+
+# ---------------------------------------------------------------------------
+# Comparativo de N voos (v1.4.0) — 3 ou mais voos marcados na sessão
+# ---------------------------------------------------------------------------
+def _cabecalho_tabela_n(voos):
+    """Linha de cabeçalho da tabela de N voos: Índice | data 1 | ... | Var."""
+    celulas = ["Índice"]
+    for voo in voos:
+        celulas.append(_data_rotulo(voo))
+    celulas.append("Variação (1º → último)")
+    return tuple(celulas)
+
+
+def _linhas_dados_tabela_n(voos, chaves):
+    """Linhas da tabela de N voos: uma por índice, uma coluna por voo.
+
+    A última célula traz a variação (1º → último voo) com seta ↑/↓/→;
+    _linha_tabela_n colore essa célula (verde = melhora, vermelho = piora).
+    """
+    linhas = []
+    for chave in chaves:
+        rotulo = ROTULOS_INDICES.get(chave, chave.upper())
+        valores = []
+        for voo in voos:
+            try:
+                valores.append(float(voo.get(chave, 0.0) or 0.0))
+            except (TypeError, ValueError):
+                valores.append(0.0)
+        delta = valores[-1] - valores[0]
+        celulas = [rotulo] + ["{:.4f}".format(v) for v in valores] + [
+            "{:.4f} {}".format(delta, _variacao_rotulo(delta))
+        ]
+        linhas.append((celulas, delta))
+    return linhas
+
+
+def _bloco_explicacao_tecnica(layout, x, y, w, enxuto=False):
+    """Bloco "Explicação técnica" (v1.4.0) — o que cada índice mede.
+
+    Texto curto em linguagem simples: o que VARI/ExG/GLI/TGI medem, o que
+    significa subir/descer entre voos e as faixas de variação relevantes
+    (escala -1 a 1). Com enxuto=True (4+ voos, página cheia) usa um texto
+    mais curto para caber. Retorna o y final do bloco.
+    """
+    from .relatorio_mapa import _caixa
+
+    altura = 42 if enxuto else 48
+    _caixa(layout, "#eef4ea", x, y, w, altura, cor_borda="#b8ccae")
+    rot_titulo = _rotulo(
+        layout, "Explicação técnica — o que os índices medem", 9.5,
+        COR_HEADER, negrito=True,
+    )
+    _posicionar(rot_titulo, x + 2.5, y + 2, w - 5, 6)
+
+    if enxuto:
+        explicacao = (
+            "• VARI: vigor pela luz visível, corrigindo a atmosfera — subiu = mais folha verde.\n"
+            "• ExG: realça o verde — subiu = dossel denso; desceu = menos folha/solo exposto.\n"
+            "• GLI: cobertura de folhas verdes — subiu = mais cobertura; desceu = solo aparecendo.\n"
+            "• TGI: clorofila foliar — subiu = folhas verdes; desceu = clorofila em queda.\n"
+            "• Escala -1 a 1: variação até ±0,05 = estável; 0,05-0,15 = relevante; >0,15 = forte."
+        )
+    else:
+        explicacao = (
+            "• VARI — Visual Atmospheric Resistance Index: estima o vigor da planta "
+            "com as cores visíveis, corrigindo o efeito da atmosfera. Subiu entre os "
+            "voos = mais folha verde ativa; desceu = perda de vigor ou solo exposto.\n"
+            "• ExG — Excess of Green: realça o que é verde na imagem. Subiu = dossel "
+            "mais denso; desceu = menos folha (colheita, seca, ataque de pragas).\n"
+            "• GLI — Green Leaf Index: mede o quanto a área é coberta por folhas "
+            "verdes. Subiu = maior cobertura vegetal; desceu = solo aparecendo.\n"
+            "• TGI — Triangular Greenness Index: está ligado à clorofila das folhas. "
+            "Subiu = folhas mais nutritivas/verdes; desceu = clorofila em queda.\n"
+            "• Escala dos valores: -1 a 1. Variação até ±0,05 entre voos = estável "
+            "(variação normal de iluminação/altura). De 0,05 a 0,15 = mudança "
+            "relevante. Acima de 0,15 = mudança forte — investigue em campo."
+        )
+    rot_texto = _rotulo(layout, explicacao, 7.5, "#333333")
+    _posicionar(rot_texto, x + 2.5, y + 9, w - 5, altura - 11)
+    return y + altura + 2
+
+def _bloco_tendencia_historica(layout, voos, chaves, x, y, w):
+    """Bloco "Tendência histórica" (v1.4.0) — evolução por índice.
+
+    Para cada índice, compara o último voo com o primeiro da SÉRIE da
+    sessão (voos_sessao) e descreve se piorou/melhorou/manteve, com o
+    valor numérico da variação. Retorna o y final do bloco.
+    """
+    from .relatorio_mapa import _caixa
+
+    n = len(voos)
+    _caixa(layout, "#eef4ea", x, y, w, 24 + 6 * len(chaves), cor_borda="#b8ccae")
+    rot_titulo = _rotulo(
+        layout, "Tendência histórica ({} voos na série)".format(n), 9.5,
+        COR_HEADER, negrito=True,
+    )
+    _posicionar(rot_titulo, x + 2.5, y + 2, w - 5, 6)
+
+    yy = y + 9
+    for chave in chaves:
+        rotulo = ROTULOS_INDICES.get(chave, chave.upper())
+        valores = []
+        for voo in voos:
+            try:
+                valores.append(float(voo.get(chave, 0.0) or 0.0))
+            except (TypeError, ValueError):
+                valores.append(None)
+        validos = [v for v in valores if v is not None]
+        if len(validos) < 2:
+            texto = "  • {} — dados insuficientes para a tendência.".format(rotulo)
+        else:
+            delta = valores[-1] - valores[0]
+            texto = "  • {} — {:.4f} → {:.4f} ({}{:.4f}): {}".format(
+                rotulo, valores[0], valores[-1],
+                "+" if delta >= 0 else "", delta,
+                _texto_tendencia(delta),
+            )
+        rot = _rotulo(layout, texto, 7.5, "#333333")
+        _posicionar(rot, x + 2.5, yy, w - 5, 5)
+        yy += 6
+    return yy + 2
+
+
+def _texto_tendencia(delta):
+    """Frase curta da tendência por índice (piorou/melhorou/manteve)."""
+    if delta > 0.05:
+        return "MELHOROU — vigor em alta consistente entre o primeiro e o último voo."
+    if delta > 0.005:
+        return "melhorou levemente."
+    if delta < -0.05:
+        return "PIOROU — queda expressiva de vigor; recomenda-se vistoria de campo."
+    if delta < -0.005:
+        return "piorou levemente — acompanhe o próximo voo."
+    return "manteve-se estável (variação dentro da faixa normal)."
+
+
+def _gerar_comparativo_n_voos(
+    camadas_voos,
+    voos,
+    extent,
+    pasta_saida,
+    prefixo="relatorio_comparativo",
+    formato="pdf",
+    crs_authid=None,
+    indice="vari",
+    voos_sessao=None,
+    **kwargs,
+):
+    """Relatório comparativo de 3+ voos (v1.4.0) — série temporal completa.
+
+    Uma grade de mapas (até 3 colunas por linha) com um quadro por voo +
+    tabela com TODOS os voos (_linha_tabela_n de relatorio_tabela.py) +
+    bloco "Explicação técnica" (o que cada índice mede) e bloco
+    "Tendência histórica" (evolução por índice ao longo da série).
+    """
+    if not os.path.isdir(pasta_saida):
+        os.makedirs(pasta_saida, exist_ok=True)
+    formato = (formato or "png").lower()
+    if formato in ("jpg", "jpeg"):
+        formato = "jpg"
+
+    indice = _indice_comparativo(indice)
+    rotulo = ROTULOS_INDICES.get(indice, "VARI")
+    serie = voos_sessao if voos_sessao and len(voos_sessao) > len(voos) else voos
+    # Extensão da grade: a repassada pelo diálogo; sem ela, a da 1ª camada
+    # (protegido — camada morta no cache não derruba o relatório).
+    try:
+        primeira = camadas_voos[0] if camadas_voos else None
+        if primeira is not None:
+            extent = _extensao_valida(extent, primeira)
+    except (ValueError, TypeError):
+        pass
+    titulo = "Comparativo de Vigor — {} ({} voos)".format(rotulo, len(voos))
+    subtitulo = "Talhão: {}".format(voos[0].get("talha", "Talhão sem nome"))
+    agora = datetime.now().strftime("%d/%m/%Y %H:%M")
+
+    layout = _nova_pagina_a4_paisagem("Relatório comparativo — " + rotulo)
+    _adicionar_cabecalho(layout, titulo, subtitulo)
+
+    # Grade de mapas em UMA linha (até 6 voos: largura distribuída) — com
+    # 2 linhas de quadros a tabela e os blocos de texto sairiam por baixo
+    # do rodapé; uma linha garante página única sempre legível.
+    n_voos = len(voos)
+    n_voos_grade = min(6, n_voos)
+    gap = 5
+    w_total = 282
+    w_quadro = (w_total - gap * (n_voos_grade - 1)) / n_voos_grade
+    h_quadro = 62
+    yy = 24
+    for col in range(n_voos_grade):
+        camada = camadas_voos[col] if camadas_voos is not None else None
+        if camada is None:
+            continue
+        x_quadro = 10 + col * (w_quadro + gap)
+        m = _criar_mapa(
+            layout, [camada], extent, x_quadro, yy, w_quadro, h_quadro
+        )
+        _adicionar_norte(layout, x_quadro + w_quadro - 14, yy + 3, lado=11)
+        _adicionar_escala(layout, m, x_quadro + 2, yy + h_quadro + 2, w=40, h=9)
+        lbl = _rotulo(layout, _data_rotulo(voos[col]), 8, COR_SUAVE)
+        _posicionar(lbl, x_quadro, yy + h_quadro + 12, w_quadro, 5)
+    yy += h_quadro + 20
+
+    # Tabela comparativa com TODOS os voos (helper _linha_tabela_n)
+    y_tabela = yy + 2
+    chaves = list(ROTULOS_INDICES.keys())
+    _montar_tabela(layout, 10, y_tabela, 282, "Comparação dos índices (escala -1 a 1)")
+    y_linha = y_tabela + 7
+    _linha_tabela_n(layout, 10, y_linha, 282, _cabecalho_tabela_n(voos), negrito=True)
+    y_linha += 5.5
+    for celulas, delta in _linhas_dados_tabela_n(voos, chaves):
+        _linha_tabela_n(layout, 10, y_linha, 282, celulas, cor_delta=True)
+        y_linha += 5.5
+
+    # Blocos explicação técnica + tendência histórica (abaixo da tabela,
+    # largura total da página). Com 2 linhas de mapas (4+ voos) o espaço
+    # vertical fica apertado: a "Explicação técnica" é enxuta (menos itens)
+    # e a "Tendência histórica" pode sair em coluna dupla. Com 3 voos (1
+    # linha de mapas) cabe folgado. Nunca abaixo do rodapé (200 mm).
+    y_blocos = y_linha + 4
+    enxuto = y_blocos > 150
+    _bloco_explicacao_tecnica(layout, 10, y_blocos, 282, enxuto=enxuto)
+    # Tendência: coluna única quando cabe, dupla quando a explicação já
+    # ocupou boa parte da altura útil.
+    if enxuto:
+        meia = (282 - 5) / 2
+        _bloco_tendencia_historica(layout, serie, chaves[:2], 10, y_blocos + 44, meia)
+        _bloco_tendencia_historica(layout, serie, chaves[2:], 10 + meia + 5, y_blocos + 44, meia)
+    else:
+        _bloco_tendencia_historica(layout, serie, chaves, 10, y_blocos + 50, 282)
+
+    _adicionar_rodape(
+        layout,
+        "Série temporal ({} voos): seta ↑ verde = melhora do vigor · "
+        "seta ↓ vermelha = piora".format(n_voos),
+    )
+
+    return _exportar(layout, pasta_saida, "{}_nvoos".format(prefixo), formato)
 
 
 # ---------------------------------------------------------------------------

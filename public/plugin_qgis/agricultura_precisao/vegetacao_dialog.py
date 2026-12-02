@@ -124,7 +124,7 @@ class SecaoVegetacao(QtWidgets.QWidget):
         layout = QtWidgets.QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
 
-        caixa = QtWidgets.QGroupBox("4. Mapas de Calor, Comparação de Voos e Relatórios (v1.3.1)")
+        caixa = QtWidgets.QGroupBox("4. Mapas de Calor, Comparação de Voos e Relatórios (v1.4.0)")
         form = QtWidgets.QFormLayout()
 
         desc = QtWidgets.QLabel(
