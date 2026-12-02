@@ -51,16 +51,22 @@ def _media_desvio_local(arr, meia_janela=2):
     dados = np.where(np.isfinite(arr), arr, 0.0).astype(np.float32)
 
     k = 2 * meia_janela + 1
-    integral = np.pad(dados, 1, mode="constant").cumsum(0).cumsum(1)
-    integral_v = np.pad(validos, 1, mode="constant").cumsum(0).cumsum(1)
 
     def _soma_janela(mat):
+        """Soma móvel k×k por imagem integral, SEMPRE com a forma de `mat`.
+
+        A imagem integral é maior (k+1) que a saída nas duas dimensões; o
+        recorte das quatro somas precisa sair do MESMO ii (interseção de
+        shapes) — subtrair fatias de tamanhos diferentes era o que gerava o
+        erro de broadcast "operands could not be broadcast together with
+        shapes (596,591) (596,596) (596,591)" no QGIS 3.x.
+        """
         ii = np.pad(mat, ((1, 0), (1, 0)), mode="constant").cumsum(0).cumsum(1)
         h, w = mat.shape
-        s = ii[k:, k:].copy()
-        s[:, :-k] -= ii[k:, :-k]
-        s[:-k, :] -= ii[:-k, k:]
-        s[:-k, :-k] += ii[:-k, :-k]
+        s = ii[k : k + h, k : k + w].copy()
+        s -= ii[0:h, k : k + w]
+        s -= ii[k : k + h, 0:w]
+        s += ii[0:h, 0:w]
         return s
 
     soma = _soma_janela(dados)
@@ -104,6 +110,11 @@ def detectar_daninhas(
         return None, None, "valores do índice corrompidos no cache da sessão"
     if arr.ndim != 2 or arr.shape[0] < 5 or arr.shape[1] < 5:
         return None, None, "mapa pequeno demais para a detecção local"
+    # Garantia de shapes iguais (v1.4.0): tudo que combina com `arr` (média,
+    # desvio, contagem) sai de _media_desvio_local com a MESMA forma — o
+    # erro de broadcast "operands could not be broadcast together with
+    # shapes (596,591) (596,596) (596,591)" vinha da soma móvel com fatias
+    # de tamanhos diferentes, corrigida em _media_desvio_local.
     if not extent_tupla or len(extent_tupla) != 4:
         return None, None, "sem a extensão geográfica do voo"
     try:
@@ -113,7 +124,17 @@ def detectar_daninhas(
     if xmax <= xmin or ymax <= ymin:
         return None, None, "extensão geográfica do voo inválida"
 
+    # média/desvio/contagem locais: sempre com a MESMA forma de `arr`
+    # (soma móvel corrigida — ver _media_desvio_local).
     media, desvio, cont = _media_desvio_local(arr, meia_janela=2)
+    if media.shape != arr.shape:
+        return None, None, (
+            "matrizes do índice com dimensões diferentes ({}×{} vs {}×{}) "
+            "— regenere o mapa de calor e tente novamente".format(
+                arr.shape[0], arr.shape[1], media.shape[0], media.shape[1]
+            )
+        )
+
     dif = arr - media
     anomalia = (
         np.isfinite(arr)

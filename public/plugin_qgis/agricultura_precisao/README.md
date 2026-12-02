@@ -1,5 +1,13 @@
 # Plugin Agricultura de Precisão para QGIS 3.x / 4.x (v1.4.0)
 
+> **Correções da v1.4.0 (patch)**: **Linhas Operacionais** voltou a funcionar no
+> QGIS 3.x (o retângulo de recorte era montado com 4 floats soltos em vez de um
+> `QgsRectangle`); **Plantas Daninhas** não falha mais com o erro de broadcast
+> do numpy (a soma móvel da média/desvio local agora recorta a imagem integral
+> com a mesma forma da matriz); e a **janela do plugin** virou redimensionável
+> com **rolagem** (`QScrollArea` nas duas abas) — em telas de notebook, todos
+> os botões do fim (Compartilhar PDF, Cultura/Estágio, Fechar) ficam acessíveis.
+
 Este plugin tem **dois módulos**:
 
 1. **Índices de Vegetação** — calcula índices visíveis para ortomosaicos obtidos por **drones com câmera RGB** e envia os resultados estatísticos para o seu **Painel Web de Agricultura de Precisão**.
@@ -9,6 +17,14 @@ Este plugin tem **dois módulos**:
 
 ## Módulo 1 — Índices de Vegetação Calculados:
 
+> **Correções na v1.4.0 (patch)**: no QGIS 3.x, **Linhas Operacionais** falhava
+> com "QgsGeometry.fromRect(): argument 1 has unexpected type 'float'" (o
+> retângulo de recorte agora é um `QgsRectangle`) e **Plantas Daninhas** falhava
+> com erro de broadcast do numpy (soma móvel corrigida); a **janela do plugin**
+> agora é redimensionável e as abas rolam em `QScrollArea` — em telas de
+> notebook, os botões do fim (Compartilhar PDF, Cultura/Estágio, Fechar) ficam
+> acessíveis.
+>
 > **Novo na v1.4.0**: a aba **Índices de Vegetação** ganhou **saídas
 > vetoriais** — poligonização das áreas afetadas/não afetadas, linhas
 > operacionais de plantio/pulverização e demarcação de possíveis plantas

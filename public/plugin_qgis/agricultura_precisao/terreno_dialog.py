@@ -156,8 +156,9 @@ class PainelTerreno(QtWidgets.QWidget):
 
         resultado_box.setLayout(res_layout)
         layout.addWidget(resultado_box)
-        layout.addStretch(1)
-
+        # Sem o "addStretch" (v1.4.0): o painel vive dentro de uma
+        # QScrollArea no diálogo principal — o stretch fazia o conteúdo
+        # "grudar" no topo e o fim da aba sumir em telas de notebook.
         self.popular_camadas()
 
     # ------------------------------------------------------------------

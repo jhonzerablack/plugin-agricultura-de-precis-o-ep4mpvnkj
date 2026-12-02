@@ -234,6 +234,42 @@ export default function DownloadPlugin() {
         </CardContent>
       </Card>
 
+      {/* Correções da v1.4.0 (patch QGIS 3.x) — Linhas Operacionais, Plantas Daninhas e janela com rolagem */}
+      <Card className="border-sky-600/30 bg-sky-600/5">
+        <CardHeader>
+          <CardTitle className="text-lg flex items-center gap-2">
+            <ShieldCheck className="size-5 text-sky-600" aria-hidden="true" />
+            Corrigido na v{VERSAO_PLUGIN}: Linhas Operacionais, Plantas Daninhas e janela do plugin
+          </CardTitle>
+          <CardDescription>
+            Três falhas reportadas por usuários no QGIS 3.x (Windows), todas corrigidas:
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-2 text-sm text-muted-foreground">
+          <p>
+            • <strong className="text-foreground">Linhas Operacionais:</strong> a geração das linhas
+            de plantio e pulverização falhava com "QgsGeometry.fromRect(): argument 1 has unexpected
+            type 'float'" — o retângulo de recorte agora é montado com um <code>QgsRectangle</code>{' '}
+            único e as linhas aparecem no mapa, com os totais de hectares e espaçamento no
+            relatório.
+          </p>
+          <p>
+            • <strong className="text-foreground">Plantas Daninhas:</strong> a detecção falhava com
+            o erro de broadcast do numpy ("operands could not be broadcast together with shapes
+            (596,591) (596,596) (596,591)") — a soma móvel que calcula a média/desvio local agora
+            recorta a imagem integral com a mesma forma da matriz e a demarcação das áreas aparece
+            no mapa.
+          </p>
+          <p>
+            • <strong className="text-foreground">Janela do plugin:</strong> em telas de notebook,
+            os controles do fim (Compartilhar PDF, Cultura/Estágio, Fechar) ficavam fora da tela — a
+            janela agora é redimensionável (com botão de maximizar) e as duas abas rolam dentro de
+            uma <code>QScrollArea</code>: todo o conteúdo fica acessível em qualquer tamanho de
+            tela.
+          </p>
+        </CardContent>
+      </Card>
+
       {/* Novidades da v1.4.0 — saídas vetoriais, comparativo N voos e rótulo completo */}
       <Card className="border-emerald-600/30 bg-emerald-600/5">
         <CardHeader>

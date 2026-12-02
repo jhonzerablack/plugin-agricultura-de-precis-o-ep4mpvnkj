@@ -20,7 +20,7 @@ from qgis.core import QgsProject, QgsRasterLayer, QgsMessageLog, Qgis
 from .indices import calcular_estatisticas_rgb
 from .terreno_dialog import PainelTerreno
 from .vegetacao_dialog import SecaoVegetacao
-from .qt_compat import BOTAO_FECHAR
+from .qt_compat import BOTAO_FECHAR, BOTOES_MIN_MAX_JANELA, envolver_em_scroll
 from .rede import enviar_json
 
 VERSAO_PLUGIN = "1.4.0"
@@ -35,16 +35,35 @@ class AgriculturaPrecisaoDialog(QtWidgets.QDialog):
         super(AgriculturaPrecisaoDialog, self).__init__(parent)
         self.iface = iface
         self.setWindowTitle("Agricultura de Precisão (QGIS 3.x)")
-        self.resize(640, 640)
+        # Janela redimensionável com rolagem (v1.4.0): em telas de notebook
+        # o conteúdo é maior que a janela — as abas vivem em QScrollArea e a
+        # janela tem botões de maximizar, então TODOS os controles do fim
+        # (Compartilhar PDF, Cultura/Estágio, Fechar) ficam acessíveis.
+        self.setMinimumSize(760, 560)
+        self.resize(900, 650)
+        self.setSizeGripEnabled(True)
+        if BOTOES_MIN_MAX_JANELA is not None:
+            try:
+                self.setWindowFlags(self.windowFlags() | BOTOES_MIN_MAX_JANELA)
+            except Exception:
+                pass  # sem os botões de maximizar, a rolagem segue resolvendo
         self.setup_ui()
 
     def setup_ui(self):
         layout = QtWidgets.QVBoxLayout(self)
 
         # Abas: Índices de Vegetação (existente) + Análise de Terreno (nova)
+        # Cada página fica dentro de uma QScrollArea (envolver_em_scroll, em
+        # qt_compat.py — compatível Qt5/Qt6): janela pequena rola, nada fica
+        # fora da tela.
         self.abas = QtWidgets.QTabWidget()
-        self.abas.addTab(self._pagina_indices(), "Índices de Vegetação")
-        self.abas.addTab(PainelTerreno(self.iface, self), "Análise de Terreno")
+        self.abas.addTab(
+            envolver_em_scroll(self._pagina_indices()), "Índices de Vegetação"
+        )
+        # Aba de terreno também com rolagem: mesmo problema de tela pequena.
+        self.abas.addTab(
+            envolver_em_scroll(PainelTerreno(self.iface, self)), "Análise de Terreno"
+        )
         layout.addWidget(self.abas)
 
     def _pagina_indices(self):

@@ -30,6 +30,7 @@ from qgis.core import (
     QgsLineSymbol,
     QgsPointXY,
     QgsProject,
+    QgsRectangle,
     QgsSingleSymbolRenderer,
     QgsUnitTypes,
     QgsVectorLayer,
@@ -123,7 +124,9 @@ def _linhas_retangulo(extent_tupla, ang_graus, passo):
         geom = QgsGeometry.fromPolylineXY(
             [QgsPointXY(p1[0], p1[1]), QgsPointXY(p2[0], p2[1])]
         )
-        caixa = QgsGeometry.fromRect(xmin, ymin, xmax, ymax)
+        # QgsGeometry.fromRect recebe UM QgsRectangle — nunca os 4 floats
+        # soltos (QGIS 3.x recusa "argument 1 has unexpected type 'float'").
+        caixa = QgsGeometry.fromRect(QgsRectangle(xmin, ymin, xmax, ymax))
         cortada = geom.intersection(caixa)
         if not cortada.isEmpty():
             linhas.append(cortada)

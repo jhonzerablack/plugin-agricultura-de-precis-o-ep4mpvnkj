@@ -260,3 +260,38 @@ def executar_dialogo(dialogo):
     """Abre um diálogo modal: ``exec`` no PyQt6 e ``exec_`` no PyQt5."""
     metodo = getattr(dialogo, "exec", None) or getattr(dialogo, "exec_")
     return metodo()
+
+
+# Janela redimensionável com botões de maximizar/minimizar (v1.4.0): no Qt6
+# o flag é escoped (Qt.WindowType.WindowMinMaxButtonsHint); no Qt5 é o nome
+# curto. Resolvido uma vez, como os demais enums.
+BOTOES_MIN_MAX_JANELA = _resolver(
+    (QtCore.Qt, "WindowType.WindowMinMaxButtonsHint"),
+    (QtCore.Qt, "WindowMinMaxButtonsHint"),
+)
+
+# QScrollArea sem moldura (v1.4.0): enum Shape.NoFrame no Qt6, NoFrame no Qt5.
+MOLDURA_NENHUMA = _resolver(
+    (QtWidgets.QFrame, "Shape.NoFrame"),
+    (QtWidgets.QFrame, "NoFrame"),
+)
+
+
+def envolver_em_scroll(conteudo):
+    """Envolve o conteúdo de uma aba numa QScrollArea (compatível 3.x/4.x).
+
+    Janelas longas (Seção 4 com botões, Cultura/Estágio e Fechar) não cabem
+    em telas de notebook: com o widget dentro de uma QScrollArea com
+    ``widgetResizable``, tudo fica acessível por rolagem quando a janela é
+    menor que o conteúdo — sem mudar nada no layout interno da aba.
+    """
+    area = QtWidgets.QScrollArea()
+    area.setWidgetResizable(True)
+    if MOLDURA_NENHUMA is not None:
+        try:
+            area.setFrameShape(MOLDURA_NENHUMA)
+        except Exception:
+            pass  # moldura padrão é melhor-esforço
+    if conteudo is not None:
+        area.setWidget(conteudo)
+    return area
