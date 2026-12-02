@@ -351,6 +351,7 @@ def _tabela_estatisticas_indice(layout, estatisticas, x, y, w):
 def _linhas_carimbo_vegetacao(
     talhao, raster_nome, data_voo, media, agora, crs_authid=None, area_total_ha=None,
     cultura=None, estagio=None, totais_poligonizacao=None,
+    saidas_vetoriais=None,
 ):
     linhas = [
         "Ortomosaico: {}".format(raster_nome or "—"),
@@ -373,8 +374,50 @@ def _linhas_carimbo_vegetacao(
             linhas.append("Área afetada: {:.2f} ha".format(float(afetada)))
         if nao_afetada is not None:
             linhas.append("Área não afetada: {:.2f} ha".format(float(nao_afetada)))
+    # Saídas vetoriais (v1.4.0): linhas operacionais e plantas daninhas
+    linhas.extend(_linhas_saidas_vetoriais(saidas_vetoriais))
     linhas.append("Gerado em: {}".format(agora))
     return linhas
+
+
+def _linhas_saidas_vetoriais(saidas_vetoriais):
+    """Linhas do carimbo com os totais das saídas vetoriais (v1.4.0).
+
+    Ex.: "linhas: 48, espaçamento 0,50 m; daninhas: 1,25 ha". Cada bloco
+    só aparece quando tem dados (dict não vazio), mantendo compatibilidade
+    com a v1.3.1 (saidas_vetoriais=None não acrescenta nada).
+    """
+    if not isinstance(saidas_vetoriais, dict) or not saidas_vetoriais:
+        return []
+
+    partes = []
+    saida_linhas = saidas_vetoriais.get("linhas")
+    if isinstance(saida_linhas, dict) and saida_linhas:
+        qtd = saida_linhas.get("quantidade")
+        passo = saida_linhas.get("espacamento_m")
+        detalhe_linhas = []
+        if qtd is not None:
+            detalhe_linhas.append("{} linhas".format(int(qtd)))
+        if passo is not None:
+            detalhe_linhas.append("espaçamento {:.2f} m".format(float(passo)))
+        if detalhe_linhas:
+            partes.append(", ".join(detalhe_linhas))
+
+    saida_daninhas = saidas_vetoriais.get("daninhas")
+    if isinstance(saida_daninhas, dict) and saida_daninhas:
+        area = saida_daninhas.get("area_ha")
+        if area is not None:
+            partes.append("daninhas: {:.2f} ha".format(float(area)))
+
+    saida_poly = saidas_vetoriais.get("poligonizacao")
+    if isinstance(saida_poly, dict) and saida_poly:
+        n_poly = saida_poly.get("n_poligonos")
+        if n_poly:
+            partes.append("{} polígono(s)".format(int(n_poly)))
+
+    if not partes:
+        return []
+    return ["Saídas vetoriais: {}".format("; ".join(partes))]
 
 
 def _crs_da_camada(camada, crs_authid=None):
@@ -501,6 +544,7 @@ def gerar_relatorio_vegetacao(
     cultura_cadastrada=None,
     nodata_percentual=None,
     totais_poligonizacao=None,
+    saidas_vetoriais=None,
 ):
     """Gera o relatório "Mapa de Saúde da Vegetação — <índice>".
 
@@ -529,6 +573,9 @@ def gerar_relatorio_vegetacao(
                    percentual_nodata()) — inclui "Sem dados (x%)" na legenda.
     totais_poligonizacao: dict de poligonizacao.py
                    ({"afetada_ha", "nao_afetada_ha"} — totais em ha no carimbo).
+    saidas_vetoriais: dict agregador do vegetacao_dialog.py (v1.4.0) com os
+                   blocos "poligonizacao", "linhas" e "daninhas" — acrescenta
+                   a linha "Saídas vetoriais: ..." no carimbo (None = nada).
     formato:       "png", "jpg" ou "pdf".
     """
     if camada_mapa is None:
@@ -608,6 +655,7 @@ def gerar_relatorio_vegetacao(
         area_total_ha=area_total_ha,
         cultura=cultura, estagio=estagio_cultural,
         totais_poligonizacao=totais_poligonizacao,
+        saidas_vetoriais=saidas_vetoriais,
     )
     _adicionar_carimbo(layout, linhas, x_col, 24, w_col)
     yy = 24 + 7 + 6 * len(linhas)
@@ -684,18 +732,50 @@ def gerar_relatorio_comparativo(
     formato="png",
     crs_authid=None,
     indice="vari",
+    voos_sessao=None,
+    camadas_voos=None,
 ):
-    """Gera o relatório comparativo entre dois voos.
+    """Gera o relatório comparativo (série temporal) — 2 voos ou N voos.
 
     camada_mapa_1/2: mapas de calor de um MESMO índice nos dois voos
                      (mapa_calor.py — cada arquivo gravado por execução).
-    voos:            lista com 2 registros do histórico (mais antigo primeiro).
+    voos:            lista com os registros do histórico, mais antigo
+                     primeiro (2 voos = comparativo clássico; 3+ voos =
+                     comparativo com tabela de N voos — v1.4.0).
+    camadas_voos:    camadas dos mapas na MESMA ordem de "voos" (v1.4.0 —
+                     usado quando há 3+ voos; None cai no modo de 2 voos).
+    voos_sessao:     série histórica do talhão (todos os voos da sessão,
+                     mesmo os não marcados) — alimenta o bloco de tendência
+                     do comparativo de N voos (None ignora).
     formato:         "png", "jpg" ou "pdf".
     indice:          índice dos mapas (o escolhido na aba Índices); usado
                      também para regenerar mapas de camadas mortas.
     """
     if len(voos) < 2:
         raise ValueError("Comparativo exige dois voos no histórico")
+
+    # Comparativo de N voos (v1.4.0): quando o diálogo repassa as camadas de
+    # TODOS os voos marcados (3+), cada voo ganha um mapa próprio e a tabela
+    # traz todos os voos (um por coluna, _linha_tabela_n).
+    if camadas_voos is not None and len(camadas_voos) >= 3 and len(camadas_voos) == len(voos):
+        return _gerar_comparativo_n_voos(
+            camadas_voos, voos, extent, pasta_saida,
+            prefixo=prefixo, formato=formato, crs_authid=crs_authid,
+            indice=indice, voos_sessao=voos_sessao,
+        )
+
+    # Se as camadas vieram do cache e algum voo tem camada viva, caímos no
+    # modo de N voos: assim 3+ voos marcados nunca caem no modo de 2 voos
+    # (que só desenha 2 mapas) mesmo quando o diálogo passa camada_1/2.
+    if camadas_voos is None and voos_sessao:
+        vivos = [v for v in voos_sessao if _voo_tem_camada(v)]
+        if len(vivos) >= 3:
+            return _gerar_comparativo_n_voos(
+                None, [v["registro"] for v in vivos], extent, pasta_saida,
+                prefixo=prefixo, formato=formato, crs_authid=crs_authid,
+                indice=indice, voos_sessao=voos_sessao,
+            )
+
     if camada_mapa_1 is None or camada_mapa_2 is None:
         raise ValueError(
             "Mapas de calor ausentes para um dos voos — gere o mapa de calor "
