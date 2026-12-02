@@ -242,7 +242,7 @@ export default function DownloadPlugin() {
             Corrigido na v{VERSAO_PLUGIN}: Linhas Operacionais, Plantas Daninhas e janela do plugin
           </CardTitle>
           <CardDescription>
-            Três falhas reportadas por usuários no QGIS 3.x (Windows), todas corrigidas:
+            Falhas reportadas por usuários no QGIS 3.x (Windows), todas corrigidas:
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-2 text-sm text-muted-foreground">
@@ -252,6 +252,17 @@ export default function DownloadPlugin() {
             type 'float'" — o retângulo de recorte agora é montado com um <code>QgsRectangle</code>{' '}
             único e as linhas aparecem no mapa, com os totais de hectares e espaçamento no
             relatório.
+          </p>
+          <p>
+            • <strong className="text-foreground">Linhas Operacionais (2ª correção):</strong> as
+            linhas de pulverização falhavam com "A file system object called
+            '...linhas_operacionais.gpkg' already exists" — o GeoPackage agora é recriado com
+            sobrescrita (e camada recriada com <code>OVERWRITE=YES</code>), então gerar de novo na
+            mesma pasta nunca falha. E o traçado ganhou o padrão agronômico: as linhas de plantio{' '}
+            <strong className="text-foreground">seguem o nível do terreno</strong> (curvadas pelo
+            MDE do projeto, quando houver) e respeitam uma{' '}
+            <strong className="text-foreground">bordadura sem plantio</strong> nas margens do talhão
+            (3 m padrão, configurável na janela antes de gerar).
           </p>
           <p>
             • <strong className="text-foreground">Plantas Daninhas:</strong> a detecção falhava com

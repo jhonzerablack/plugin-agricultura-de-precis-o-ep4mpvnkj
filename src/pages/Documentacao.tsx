@@ -352,6 +352,19 @@ export default function Documentacao() {
                     Saúde da Vegetação" do índice escolhido em PDF ou imagem (PNG/JPG), com média do
                     índice, legenda, escala e carimbo de dados.
                   </p>
+                  <p className="text-xs text-muted-foreground leading-relaxed">
+                    O botão <strong>"Linhas Operacionais"</strong> (saídas vetoriais) gera as duas
+                    camadas de linhas em um GeoPackage na pasta da execução:{' '}
+                    <strong>"Linhas de plantio"</strong> (espaçamento em metros, 0,5 m padrão) e{' '}
+                    <strong>"Linhas de pulverização"</strong> (faixas de 12 m). As linhas de plantio
+                    seguem o padrão agronômico: <strong>curvam conforme o relevo</strong> (são
+                    amostradas no MDE de 1 banda do projeto, quando houver — sem MDE, ficam retas e
+                    o plugin avisa) e <strong>respeitam a bordadura</strong>, faixa de margem sem
+                    plantio junto às bordas do talhão (3 m padrão, configurável na janela antes de
+                    gerar). O GeoPackage é recriado com sobrescrita — gerar de novo na mesma pasta
+                    nunca falha com "already exists" — e a mensagem final traz o{' '}
+                    <strong>comprimento total das linhas</strong> em metros e quilômetros.
+                  </p>
                 </div>
 
                 <div className="rounded-lg border p-4 space-y-2">

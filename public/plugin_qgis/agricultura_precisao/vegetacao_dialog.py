@@ -166,7 +166,8 @@ class SecaoVegetacao(QtWidgets.QWidget):
         self.btn_linhas = QtWidgets.QPushButton("Linhas Operacionais")
         self.btn_linhas.setToolTip(
             "Gera as linhas de plantio e de pulverização sobre o talhão "
-            "(espaçamento em metros, informado antes de gerar)."
+            "(espaçamento e bordadura em metros, informados antes de gerar; "
+            "as linhas de plantio seguem o relevo quando há MDE no projeto)."
         )
         self.btn_linhas.setStyleSheet(
             "padding: 6px; background-color: #00695c; color: white;"
@@ -1032,33 +1033,55 @@ class SecaoVegetacao(QtWidgets.QWidget):
         if preparado is None:
             return
         _indice, _array, extent, authid, pasta_execucao = preparado
-        passo, ok = QtWidgets.QInputDialog.getDouble(
-            self,
-            "Linhas Operacionais",
-            "Espaçamento entre linhas (metros):",
-            0.5, 0.1, 20.0, 2,
+
+        # Parâmetros do usuário (QtWidgets.QDialog em vez de QInputDialog:
+        # três valores de uma vez, com validação).
+        caixa = QtWidgets.QDialog(self)
+        caixa.setWindowTitle("Linhas Operacionais")
+        forma = QtWidgets.QFormLayout(caixa)
+
+        spin_passo = QtWidgets.QDoubleSpinBox()
+        spin_passo.setRange(0.1, 20.0)
+        spin_passo.setDecimals(2)
+        spin_passo.setValue(0.5)
+        spin_passo.setSuffix(" m")
+        forma.addRow("Espaçamento entre linhas de plantio (metros):", spin_passo)
+
+        spin_bordadura = QtWidgets.QDoubleSpinBox()
+        spin_bordadura.setRange(0.0, 50.0)
+        spin_bordadura.setDecimals(1)
+        spin_bordadura.setValue(3.0)
+        spin_bordadura.setSuffix(" m")
+        forma.addRow("Bordadura sem plantio nas margens (metros):", spin_bordadura)
+
+        # MDE opcional: curva as linhas de plantio conforme o relevo.
+        combo_mde = QtWidgets.QComboBox()
+        combo_mde.addItem("Sem MDE — linhas retas", None)
+        for cam in QgsProject.instance().mapLayers().values():
+            if isinstance(cam, QgsRasterLayer) and cam.isValid() and cam.bandCount() == 1:
+                combo_mde.addItem("{} (seguir o relevo)".format(cam.name()), cam.id())
+        forma.addRow("MDE para seguir o nível do terreno (opcional):", combo_mde)
+
+        botoes = QtWidgets.QDialogButtonBox(
+            QtWidgets.QDialogButtonBox.Ok | QtWidgets.QDialogButtonBox.Cancel
         )
-        if not ok:
+        botoes.accepted.connect(caixa.accept)
+        botoes.rejected.connect(caixa.reject)
+        forma.addRow(botoes)
+        if caixa.exec_() != QtWidgets.QDialog.Accepted:
             return
+        passo = float(spin_passo.value())
+        bordadura = float(spin_bordadura.value())
+        camada_mde = QgsProject.instance().mapLayer(combo_mde.currentData() or "")
+
         self._set_status("Status: gerando as linhas de plantio e pulverização...")
         QtWidgets.QApplication.processEvents()
-        camadas = []
-        erros = []
         try:
-            for classe in ("Plantio", "Pulverização"):
-                rotulo = "Linhas de {} ({:.2f} m)".format(
-                    "plantio" if classe == "Plantio" else "pulverização", passo
-                )
-                camada, _gpkg, erro = gerar_linhas_operacionais(
-                    extent, pasta_execucao, authid=authid,
-                    espacamento_m=passo, angulo_graus=90.0, classe=classe,
-                    nome_camada=rotulo,
-                )
-                if erro:
-                    erros.append("{}: {}".format(classe, erro))
-                elif camada is not None:
-                    self._adicionar_camada_ao_projeto(camada)
-                    camadas.append(camada)
+            resultado, erros = gerar_linhas_operacionais(
+                extent, pasta_execucao, authid=authid,
+                espacamento_m=passo, angulo_graus=90.0,
+                bordadura_m=bordadura, camada_mde=camada_mde,
+            )
         except Exception as exc:  # noqa: BLE001 — mensagem ao usuário
             self._set_status("Status: falha ao gerar as linhas operacionais.")
             QtWidgets.QMessageBox.critical(
@@ -1068,22 +1091,39 @@ class SecaoVegetacao(QtWidgets.QWidget):
                 "Detalhe técnico: {}".format(exc),
             )
             return
+
+        # Registra as camadas válidas no projeto (depois do gpkg fechado).
+        camadas = []
         n_linhas = 0
-        for camada in camadas:
-            try:
-                n_linhas += int(camada.featureCount())
-            except Exception:
-                pass
+        comprimento_total = 0.0
+        for chave in ("plantio", "pulverizacao"):
+            saida = (resultado or {}).get(chave) or {}
+            camada = saida.get("camada")
+            if camada is None:
+                continue
+            self._adicionar_camada_ao_projeto(camada)
+            camadas.append(camada)
+            n_linhas += int(saida.get("n") or 0)
+            comprimento_total += float(saida.get("comprimento_m") or 0.0)
+
         self._registrar_saidas(linhas={
             "quantidade": n_linhas or None,
-            "espacamento_m": float(passo),
+            "espacamento_m": passo,
+            "bordadura_m": bordadura,
+            "comprimento_total_m": round(comprimento_total, 1) or None,
             "classes": ["Plantio", "Pulverização"],
         })
+
+        texto_total = "Comprimento total das linhas: {:.0f} m ({:.2f} km).".format(
+            comprimento_total, comprimento_total / 1000.0
+        ) if comprimento_total > 0 else ""
         if not camadas:
             self._set_status("Status: falha ao gerar as linhas operacionais.")
             QtWidgets.QMessageBox.warning(
                 self, "Linhas Operacionais",
-                "As linhas não puderam ser geradas:\n- {}".format(
+                "As linhas não puderam ser geradas:\n- {}\n\nDica: verifique a "
+                "extensão da talha, o espaçamento e a bordadura informados "
+                "(a bordadura não pode consumir toda a área).".format(
                     "\n- ".join(erros) or "erro desconhecido"
                 ),
             )
@@ -1091,21 +1131,30 @@ class SecaoVegetacao(QtWidgets.QWidget):
             self._set_status("Status: linhas operacionais geradas com avisos.")
             QtWidgets.QMessageBox.warning(
                 self, "Linhas Operacionais (geradas com avisos)",
-                "{} linha(s) criada(s). Avisos:\n- {}".format(
-                    n_linhas, "\n- ".join(erros)
+                "{} linha(s) criada(s).{}{}\nAvisos:\n- {}".format(
+                    n_linhas,
+                    "\n" + texto_total if texto_total else "",
+                    "\nSem MDE: as linhas ficaram retas (o MDE não foi encontrado "
+                    "no projeto)." if camada_mde is None and not any(
+                        "MDE" in e or "relevo" in e for e in erros
+                    ) else "",
+                    "\n- ".join(erros),
                 ),
             )
         else:
             self._set_status(
-                "Status: {} linha(s) criada(s) com espaçamento de {:.2f} m.".format(
-                    n_linhas, passo
+                "Status: {} linha(s) criada(s) — plantio {:.2f} m e pulverização "
+                "{:.2f} m; comprimento total {:.0f} m.".format(
+                    n_linhas, passo, 12.0, comprimento_total
                 )
             )
             QtWidgets.QMessageBox.information(
                 self, "Linhas Operacionais geradas",
-                "{} linha(s) de plantio/pulverização adicionadas ao projeto "
-                "(espaçamento {:.2f} m). Os totais entram no carimbo do próximo "
-                "relatório de vegetação.".format(n_linhas, passo),
+                "{} linha(s) adicionadas ao projeto (plantio {:.2f} m; "
+                "pulverização 12,00 m).\n{}\n\nOs totais entram no carimbo do "
+                "próximo relatório de vegetação.".format(
+                    n_linhas, passo, texto_total
+                ),
             )
 
     def detectar_daninhas_agora(self):

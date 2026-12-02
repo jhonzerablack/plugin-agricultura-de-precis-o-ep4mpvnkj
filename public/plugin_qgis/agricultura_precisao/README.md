@@ -1,5 +1,15 @@
 # Plugin Agricultura de Precisão para QGIS 3.x / 4.x (v1.4.0)
 
+> **Correções da v1.4.0 (patch 2)**: **Linhas Operacionais** — as linhas de
+> pulverização não falham mais com "A file system object called
+> '...linhas_operacionais.gpkg' already exists" (o GeoPackage é recriado com
+> sobrescrita e a camada com `OVERWRITE=YES`; gerar de novo na mesma pasta
+> funciona); e o traçado segue o padrão agronômico: **linhas de plantio curvadas
+> conforme o relevo** (amostradas no MDE do projeto, quando houver) e
+> **bordadura sem plantio nas margens** do talhão (3 m padrão, configurável na
+> janela antes de gerar; as duas camadas — "Linhas de plantio" e "Linhas de
+> pulverização" — continuam saindo com o comprimento total no aviso).
+
 > **Correções da v1.4.0 (patch)**: **Linhas Operacionais** voltou a funcionar no
 > QGIS 3.x (o retângulo de recorte era montado com 4 floats soltos em vez de um
 > `QgsRectangle`; e a gravação no GeoPackage usava `QgsGeometry.exportToWkb()`,
@@ -31,7 +41,9 @@ Este plugin tem **dois módulos**:
 > explica em português pedindo para regenerar o mapa de calor; a **janela do plugin**
 > agora é redimensionável e as abas rolam em `QScrollArea` — em telas de
 > notebook, os botões do fim (Compartilhar PDF, Cultura/Estágio, Fechar) ficam
-> acessíveis.
+> acessíveis. No patch 2, o GeoPackage das linhas passou a ser **recriado com
+> sobrescrita** (nada de "already exists" ao gerar duas vezes) e o traçado de
+> plantio ganhou **nível do terreno** (MDE) e **bordadura** (3 m padrão).
 >
 > **Novo na v1.4.0**: a aba **Índices de Vegetação** ganhou **saídas
 > vetoriais** — poligonização das áreas afetadas/não afetadas, linhas
