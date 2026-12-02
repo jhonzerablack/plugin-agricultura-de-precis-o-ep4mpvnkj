@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-Seção "Mapas de Calor, Comparação de Voos e Relatórios" (v1.3.1) da aba
+Seção "Mapas de Calor, Comparação de Voos e Relatórios" (v1.4.0) da aba
 Índices de Vegetação do Plugin de Agricultura de Precisão.
 
 Fica em módulo próprio para manter dialog.py enxuto. Recebe o diálogo pai
@@ -28,6 +28,13 @@ criar_raster_shader()/criar_item_rampa()):
 4. COMPARTILHAR PDF (v1.3.1) — envia o PDF gerado ao Painel Web (rede.py)
    e devolve um link público (rota GET /backend/v1/plugin-compartilhamentos/
    {id}/pdf) para abrir/baixar o relatório no navegador.
+
+5. SAÍDAS VETORIAIS (v1.4.0) — poligoniza as áreas afetada/não afetada do
+   mapa de calor (poligonizacao.py), gera as linhas operacionais de
+   plantio/pulverização (linhas_operacionais.py) e detecta possíveis
+   plantas daninhas (plantas_daninhas.py). Os totais (ha, nº de polígonos,
+   espaçamento) vão para o carimbo do PDF de vegetação via o agregador
+   saidas_vetoriais.
 """
 
 import os
@@ -40,6 +47,7 @@ from .camadas_resultado import nova_pasta_execucao, pasta_resultados
 from .camadas_vivas import camada_viva
 from .estatisticas_vegetacao import estatisticas_completas_indice
 from .historico import listar_voos, registrar_voo, rotulo_voo
+from .linhas_operacionais import gerar_linhas_operacionais
 from .mapa_calor import (
     ROTULOS_INDICES,
     gerar_mapas_calor as gerar_mapas,
@@ -47,6 +55,8 @@ from .mapa_calor import (
     ler_array_indice,
     recriar_mapa_de_array,
 )
+from .plantas_daninhas import detectar_daninhas
+from .poligonizacao import poligonizar_areas
 from .qt_compat import POLICY_INSERIR_NO_TOPO
 from .rede import BASE_URL_PADRAO, enviar_arquivo
 from .relatorio_vegetacao import (
@@ -99,7 +109,12 @@ class SecaoVegetacao(QtWidgets.QWidget):
         self.zona_critica = None
         self.ultima_extent = None
         self.ultimo_authid = ""
+        # Saídas vetoriais (v1.4.0) — agregador repassado ao PDF:
+        # {"poligonizacao": {...}, "linhas": {...}, "daninhas": {...}}
+        self.saidas_vetoriais = None
+        self.ultima_poligonizacao = {}
         self._montar_ui()
+        self._pre_selecionar_cultura()
         self.atualizar_voos()
 
     # ------------------------------------------------------------------
@@ -137,20 +152,63 @@ class SecaoVegetacao(QtWidgets.QWidget):
         self.btn_mapa_calor.clicked.connect(self.gerar_mapa_calor)
         form.addRow("", self.btn_mapa_calor)
 
-        # (b) Comparar voos --------------------------------------------
-        self.combo_voo_1 = QtWidgets.QComboBox()
-        self.combo_voo_2 = QtWidgets.QComboBox()
+        # Saídas vetoriais (v1.4.0) ------------------------------------
+        self.btn_poligonizar = QtWidgets.QPushButton("Poligonizar Áreas")
+        self.btn_poligonizar.setToolTip(
+            "Vetoriza as classes afetada/não afetada do mapa de calor "
+            "(polígonos com área em ha por feição)."
+        )
+        self.btn_poligonizar.setStyleSheet(
+            "padding: 6px; background-color: #388e3c; color: white;"
+        )
+        self.btn_poligonizar.clicked.connect(self.poligonizar_agora)
+
+        self.btn_linhas = QtWidgets.QPushButton("Linhas Operacionais")
+        self.btn_linhas.setToolTip(
+            "Gera as linhas de plantio e de pulverização sobre o talhão "
+            "(espaçamento em metros, informado antes de gerar)."
+        )
+        self.btn_linhas.setStyleSheet(
+            "padding: 6px; background-color: #00695c; color: white;"
+        )
+        self.btn_linhas.clicked.connect(self.gerar_linhas_agora)
+
+        self.btn_daninhas = QtWidgets.QPushButton("Plantas Daninhas")
+        self.btn_daninhas.setToolTip(
+            "Detecta manchas anômalas no mapa de calor (possíveis plantas "
+            "daninhas) e cria a camada de vistoria pontual."
+        )
+        self.btn_daninhas.setStyleSheet(
+            "padding: 6px; background-color: #ef6c00; color: white;"
+        )
+        self.btn_daninhas.clicked.connect(self.detectar_daninhas_agora)
+
+        linha_vetorial = QtWidgets.QHBoxLayout()
+        linha_vetorial.addWidget(self.btn_poligonizar, 1)
+        linha_vetorial.addWidget(self.btn_linhas, 1)
+        linha_vetorial.addWidget(self.btn_daninhas, 1)
+        form.addRow("Saídas vetoriais (polígonos, linhas e daninhas):", linha_vetorial)
+
+        # (b) Comparar voos (v1.4.0: 2 ou mais voos, por caixas de seleção)
+        self.chk_voos = {}
+        self.area_voos = QtWidgets.QVBoxLayout()
+        self.area_voos.setContentsMargins(0, 0, 0, 0)
+        painel_voos = QtWidgets.QWidget()
+        painel_voos.setLayout(self.area_voos)
         self.btn_atualizar_voos = QtWidgets.QPushButton("Atualizar Voos")
         self.btn_atualizar_voos.clicked.connect(self.atualizar_voos)
 
         linha_voos = QtWidgets.QHBoxLayout()
-        linha_voos.addWidget(self.combo_voo_1, 1)
-        linha_voos.addWidget(QtWidgets.QLabel("vs."))
-        linha_voos.addWidget(self.combo_voo_2, 1)
+        linha_voos.addWidget(painel_voos, 1)
         linha_voos.addWidget(self.btn_atualizar_voos)
-        form.addRow("Comparar Voos (do mais antigo ao mais recente):", linha_voos)
+        form.addRow(
+            "Voos a comparar (marque 2 ou mais, do mais antigo ao mais recente):",
+            linha_voos,
+        )
 
-        self.btn_comparar = QtWidgets.QPushButton("Comparar Dois Voos (Série Temporal)")
+        self.btn_comparar = QtWidgets.QPushButton(
+            "Comparar Voos Selecionados (Série Temporal)"
+        )
         self.btn_comparar.clicked.connect(self.comparar_voos)
         form.addRow("", self.btn_comparar)
 
@@ -475,21 +533,38 @@ class SecaoVegetacao(QtWidgets.QWidget):
             )
 
     def atualizar_voos(self):
+        """Preenche as caixas de seleção de voos (2+ selecionáveis — v1.4.0)."""
         voos = listar_voos()
-        self.combo_voo_1.clear()
-        self.combo_voo_2.clear()
+        # Limpa a lista anterior (widgets removidos junto com o layout)
+        while self.area_voos.count():
+            item = self.area_voos.takeAt(0)
+            widget = item.widget()
+            if widget is not None:
+                widget.deleteLater()
+        self.chk_voos = {}
+
         if len(voos) < 2:
-            self.combo_voo_1.addItem("Cadastre ao menos dois voos (calcule os índices)", -1)
-            self.combo_voo_2.addItem("—", -1)
+            aviso = QtWidgets.QLabel(
+                "Cadastre ao menos dois voos (gere o mapa de calor ou calcule "
+                "os índices em cada voo) para comparar."
+            )
+            aviso.setWordWrap(True)
+            self.area_voos.addWidget(aviso)
             self.btn_comparar.setEnabled(False)
             return
         self.btn_comparar.setEnabled(True)
         for i, voo in enumerate(voos):
-            rotulo = rotulo_voo(voo)
-            self.combo_voo_1.addItem(rotulo, i)
-            self.combo_voo_2.addItem(rotulo, i)
-        self.combo_voo_1.setCurrentIndex(len(voos) - 2)
-        self.combo_voo_2.setCurrentIndex(len(voos) - 1)
+            chk = QtWidgets.QCheckBox(rotulo_voo(voo))
+            # Os dois voos mais recentes já vêm marcados (comparação imediata)
+            chk.setChecked(i >= len(voos) - 2)
+            self.chk_voos[i] = chk
+            self.area_voos.addWidget(chk)
+
+    def _voos_selecionados(self):
+        """Índices dos voos marcados (ordem do histórico, mais antigo primeiro)."""
+        return sorted(
+            i for i, chk in self.chk_voos.items() if chk is not None and chk.isChecked()
+        )
 
     def _entrada_cache(self, voo):
         """Entrada do cache de mapas do voo (talha + data), se houver."""
@@ -566,38 +641,39 @@ class SecaoVegetacao(QtWidgets.QWidget):
         )
 
     # ------------------------------------------------------------------
-    # (b) Comparar dois voos
+    # (b) Comparar voos (2 ou mais — v1.4.0)
     # ------------------------------------------------------------------
     def comparar_voos(self):
         voos = listar_voos()
-        i1 = self.combo_voo_1.currentData()
-        i2 = self.combo_voo_2.currentData()
-        if not isinstance(i1, int) or not isinstance(i2, int) or i1 == i2 \
-                or not (0 <= i1 < len(voos)) or not (0 <= i2 < len(voos)):
-            if not voos:
-                QtWidgets.QMessageBox.information(
-                    self,
-                    "Nenhum voo registrado nesta sessão",
-                    "Nenhum voo registrado nesta sessão — gere um mapa de calor "
-                    "primeiro.\n\nPara comparar dois voos:\n\n"
-                    "1. Abra o ortomosaico de cada voo no QGIS;\n"
-                    "2. Ajuste a data do voo e o talhão;\n"
-                    "3. Clique em 'Gerar Mapa de Calor' (ou calcule os índices) em "
-                    "CADA voo;\n"
-                    "4. Volte aqui, clique em 'Atualizar Voos' e compare.",
-                )
-            else:
-                QtWidgets.QMessageBox.warning(
-                    self,
-                    "Voos insuficientes para comparar",
-                    "É preciso ter DOIS voos diferentes no histórico da sessão "
-                    "para comparar — no momento só há {} voo.\n\nGere o mapa de "
-                    "calor em outro voo (outra data do mesmo talhão) e clique em "
-                    "'Atualizar Voos'.".format(len(voos)),
-                )
+        if not voos:
+            QtWidgets.QMessageBox.information(
+                self,
+                "Nenhum voo registrado nesta sessão",
+                "Nenhum voo registrado nesta sessão — gere um mapa de calor "
+                "primeiro.\n\nPara comparar voos:\n\n"
+                "1. Abra o ortomosaico de cada voo no QGIS;\n"
+                "2. Ajuste a data do voo e o talhão;\n"
+                "3. Clique em 'Gerar Mapa de Calor' (ou calcule os índices) em "
+                "CADA voo;\n"
+                "4. Volte aqui, clique em 'Atualizar Voos', marque os voos e "
+                "compare.",
+            )
             return
 
-        voo1, voo2 = voos[i1], voos[i2]
+        marcados = self._voos_selecionados()
+        if len(marcados) < 2:
+            QtWidgets.QMessageBox.warning(
+                self,
+                "Voos insuficientes para comparar",
+                "Marque ao menos DOIS voos na lista (a partir da v1.4.0 é "
+                "possível comparar 3 ou mais voos de uma vez).\n\nNo momento "
+                "há {} voo(s) no histórico e {} marcado(s).".format(
+                    len(voos), len(marcados)
+                ),
+            )
+            return
+
+        selecionados = [voos[i] for i in marcados]
         indice = self.combo_indice_rel.currentData() or "vari"
 
         # Pasta antes dos mapas: se o usuário cancelar, nada é regenerado
@@ -607,18 +683,26 @@ class SecaoVegetacao(QtWidgets.QWidget):
         pasta_execucao = nova_pasta_execucao()
         formato = self.combo_formato_rel.currentData() or "png"
 
-        self._set_status("Status: verificando os mapas de calor dos dois voos...")
+        self._set_status(
+            "Status: verificando os mapas de calor dos {} voos "
+            "selecionados...".format(len(selecionados))
+        )
         QtWidgets.QApplication.processEvents()
 
         avisos = []
-        cam1, aviso1 = self._mapa_comparativo(voo1, indice, pasta_execucao)
-        if aviso1:
-            avisos.append("Voo 1 ({}): {}".format(_data_curta(voo1), aviso1))
-        cam2, aviso2 = self._mapa_comparativo(voo2, indice, pasta_execucao)
-        if aviso2:
-            avisos.append("Voo 2 ({}): {}".format(_data_curta(voo2), aviso2))
+        camadas_voos = []
+        voos_ok = []
+        for posicao, voo in enumerate(selecionados, 1):
+            camada, aviso = self._mapa_comparativo(voo, indice, pasta_execucao)
+            if aviso:
+                avisos.append(
+                    "Voo {} ({}): {}".format(posicao, _data_curta(voo), aviso)
+                )
+            if camada is not None:
+                camadas_voos.append(camada)
+                voos_ok.append(voo)
 
-        if cam1 is None or cam2 is None:
+        if len(camadas_voos) < 2:
             self._set_status("Status: falha ao gerar o relatório comparativo.")
             QtWidgets.QMessageBox.warning(
                 self,
@@ -630,13 +714,17 @@ class SecaoVegetacao(QtWidgets.QWidget):
             )
             return
 
-        # Extensão comum aos dois quadros: a do voo 1 quando disponível
+        # Extensão comum aos quadros: a do primeiro voo COM mapa disponível
         # (mesmo talhão); sem tocar na camada morta — usa a guardada no cache.
-        entrada1 = self._entrada_cache(voo1) or {}
-        extent = entrada1.get("extent") or self.ultima_extent
-        if extent is None and camada_viva(cam1):
+        extent = self.ultima_extent
+        for voo in voos_ok:
+            entrada = self._entrada_cache(voo) or {}
+            if entrada.get("extent") is not None:
+                extent = entrada.get("extent")
+                break
+        if extent is None and camadas_voos and camada_viva(camadas_voos[0]):
             try:
-                extent = self._extensao_tupla(cam1)
+                extent = self._extensao_tupla(camadas_voos[0])
             except Exception:
                 extent = None
         if extent is None:
@@ -650,23 +738,38 @@ class SecaoVegetacao(QtWidgets.QWidget):
             )
             return
 
-        authid = entrada1.get("authid") or self.ultimo_authid or None
+        authid = None
+        for voo in voos_ok:
+            entrada = self._entrada_cache(voo) or {}
+            if entrada.get("authid"):
+                authid = entrada.get("authid")
+                break
+        authid = authid or self.ultimo_authid or None
 
         # O relatório comparativo também regenera mapas de camadas mortas —
         # para isso ele precisa dos dados guardados no cache da sessão
         # (arrays/extent/authid) junto dos registros dos voos.
-        for voo, camada in ((voo1, cam1), (voo2, cam2)):
+        for voo in voos_ok:
             entrada = self._entrada_cache(voo) or {}
             voo["arrays"] = entrada.get("arrays") or {}
             voo["extent"] = entrada.get("extent") or self.ultima_extent
             voo["authid"] = entrada.get("authid") or self.ultimo_authid
 
+        # Tendência histórica (v1.4.0): TODOS os voos do talhão registrados
+        # na sessão (mesmo os não marcados), alimentando o bloco de tendência
+        # do PDF comparativo.
+        talhao = str(voos_ok[0].get("talha", ""))
+        voos_sessao = [
+            v for v in voos if str(v.get("talha", "")) == talhao
+        ] or list(voos_ok)
+
         self._set_status("Status: montando o relatório comparativo entre os voos...")
         QtWidgets.QApplication.processEvents()
         try:
             arquivos = gerar_relatorio_comparativo(
-                cam1, cam2, extent, [voo1, voo2], pasta,
+                camadas_voos, extent, voos_ok, pasta,
                 formato=formato, crs_authid=authid, indice=indice,
+                voos_sessao=voos_sessao,
             )
         except Exception as exc:  # noqa: BLE001 — mensagem ao usuário
             self._set_status("Status: falha ao gerar o relatório comparativo.")
@@ -674,7 +777,7 @@ class SecaoVegetacao(QtWidgets.QWidget):
                 self,
                 "Erro no Relatório Comparativo",
                 "Não foi possível gerar o comparativo entre os voos:\n{}\n\n"
-                "Se o problema persistir, gere o mapa de calor dos dois voos "
+                "Se o problema persistir, gere o mapa de calor dos voos "
                 "novamente e compare de novo.".format(exc),
             )
             return
@@ -771,6 +874,10 @@ class SecaoVegetacao(QtWidgets.QWidget):
                 camada_zona=self.zona_critica,
                 cultura=self._cultura_escolhida(),
                 estagio_cultural=self._estagio_escolhido(),
+                cultura_cadastrada=self._cultura_cadastrada(),
+                nodata_percentual=self._nodata_percentual(indice),
+                totais_poligonizacao=self._totais_poligonizacao(),
+                saidas_vetoriais=self.saidas_vetoriais,
             )
         except Exception as exc:  # noqa: BLE001 — mensagem ao usuário
             self._set_status("Status: falha ao exportar o relatório de vegetação.")
@@ -782,6 +889,359 @@ class SecaoVegetacao(QtWidgets.QWidget):
             return
 
         self._pos_sucesso(arquivos, formato, pasta, "Relatório de Vegetação gerado")
+
+    # ------------------------------------------------------------------
+    # Saídas vetoriais (v1.4.0)
+    # ------------------------------------------------------------------
+    def _dados_indice_atual(self, indice):
+        """(array, extent, authid) do índice do voo atual, do cache da sessão."""
+        entrada = self._entrada_cache(
+            {"talha": self.dlg.txt_talha.text().strip() or "Talhão sem nome",
+             "data_voo": self.dlg.date_voo.date().toString("yyyy-MM-dd")}
+        ) or {}
+        arrays = entrada.get("arrays") or {}
+        array = arrays.get(indice)
+        extent = entrada.get("extent") or self.ultima_extent
+        authid = entrada.get("authid") or self.ultimo_authid or ""
+        return array, extent, authid
+
+    def _preparar_vetorial(self, titulo, exige_array=True):
+        """Valida índice/extensão e devolve (indice, array, extent, authid, pasta)."""
+        indice = self.combo_indice_rel.currentData() or "vari"
+        array, extent, authid = self._dados_indice_atual(indice)
+        if exige_array and array is None:
+            QtWidgets.QMessageBox.warning(
+                self,
+                "Mapa de calor necessário",
+                "Gere o mapa de calor do índice {} neste voo antes de {} — a "
+                "análise usa os valores do índice guardados na sessão.".format(
+                    ROTULOS_INDICES.get(indice, indice.upper()), titulo
+                ),
+            )
+            return None
+        if extent is None:
+            QtWidgets.QMessageBox.warning(
+                self,
+                "Extensão indisponível",
+                "Sem a extensão geográfica do voo — gere o mapa de calor antes "
+                "de {}.".format(titulo),
+            )
+            return None
+        pasta_execucao = nova_pasta_execucao()
+        return indice, array, extent, authid, pasta_execucao
+
+    def _adicionar_camada_ao_projeto(self, camada):
+        """Registra a camada de resultado no projeto (idempotente)."""
+        if camada is None:
+            return
+        try:
+            if QgsProject.instance().mapLayersByName(camada.name()):
+                return
+        except Exception:
+            pass
+        try:
+            QgsProject.instance().addMapLayer(camada, True)
+        except Exception:
+            pass
+
+    def _registrar_saidas(self, poligonizacao=None, linhas=None, daninhas=None):
+        """Atualiza o agregador saidas_vetoriais repassado ao PDF."""
+        saidas = dict(self.saidas_vetoriais or {})
+        if poligonizacao is not None:
+            saidas["poligonizacao"] = poligonizacao
+        if linhas is not None:
+            saidas["linhas"] = linhas
+        if daninhas is not None:
+            saidas["daninhas"] = daninhas
+        self.saidas_vetoriais = saidas or None
+
+    def poligonizar_agora(self):
+        preparado = self._preparar_vetorial("poligonizar as áreas")
+        if preparado is None:
+            return
+        indice, array, extent, authid, pasta_execucao = preparado
+        self._set_status("Status: poligonizando as áreas afetada/não afetada...")
+        QtWidgets.QApplication.processEvents()
+        try:
+            resultado, erros = poligonizar_areas(
+                array, extent, pasta_execucao, authid=authid
+            )
+        except Exception as exc:  # noqa: BLE001 — mensagem ao usuário
+            self._set_status("Status: falha ao poligonizar as áreas.")
+            QtWidgets.QMessageBox.critical(
+                self, "Erro na Poligonização",
+                "Não foi possível poligonizar as áreas:\n{}".format(exc),
+            )
+            return
+        self.ultima_poligonizacao = resultado or {}
+        afetada = resultado.get("afetada") or (None, None)
+        nao_afetada = resultado.get("nao_afetada") or (None, None)
+        n_poly = 0
+        for camada, _total in (afetada, nao_afetada):
+            if camada is None:
+                continue
+            self._adicionar_camada_ao_projeto(camada)
+            try:
+                n_poly += int(camada.featureCount())
+            except Exception:
+                pass
+        self._registrar_saidas(poligonizacao={
+            "afetada_ha": afetada[1],
+            "nao_afetada_ha": nao_afetada[1],
+            "n_poligonos": n_poly or None,
+        })
+        texto_afetada = (
+            "{:.2f} ha".format(float(afetada[1])) if afetada[1] is not None else "—"
+        )
+        texto_nao = (
+            "{:.2f} ha".format(float(nao_afetada[1]))
+            if nao_afetada[1] is not None else "—"
+        )
+        if erros:
+            self._set_status("Status: poligonização concluída com avisos.")
+            QtWidgets.QMessageBox.warning(
+                self, "Poligonização (gerada com avisos)",
+                "Avisos:\n- {}".format("\n- ".join(erros)),
+            )
+        elif n_poly:
+            self._set_status(
+                "Status: {} polígono(s) criado(s) (afetada: {}; não afetada: {}).".format(
+                    n_poly, texto_afetada, texto_nao
+                )
+            )
+            QtWidgets.QMessageBox.information(
+                self, "Poligonização concluída",
+                "Camadas de polígonos adicionadas ao projeto.\n\n"
+                "Área afetada: {}\nÁrea não afetada: {}\n\nOs totais entram no "
+                "carimbo do próximo relatório de vegetação.".format(
+                    texto_afetada, texto_nao
+                ),
+            )
+        else:
+            self._set_status("Status: nenhuma área poligonizada (sem pixels nas classes).")
+            QtWidgets.QMessageBox.information(
+                self, "Poligonização",
+                "Nenhuma área foi poligonizada — o mapa de calor não tem pixels "
+                "válidos nas classes afetada/não afetada.",
+            )
+
+    def gerar_linhas_agora(self):
+        preparado = self._preparar_vetorial(
+            "gerar as linhas operacionais", exige_array=False
+        )
+        if preparado is None:
+            return
+        _indice, _array, extent, authid, pasta_execucao = preparado
+        passo, ok = QtWidgets.QInputDialog.getDouble(
+            self,
+            "Linhas Operacionais",
+            "Espaçamento entre linhas (metros):",
+            0.5, 0.1, 20.0, 2,
+        )
+        if not ok:
+            return
+        self._set_status("Status: gerando as linhas de plantio e pulverização...")
+        QtWidgets.QApplication.processEvents()
+        camadas = []
+        erros = []
+        try:
+            for classe in ("Plantio", "Pulverização"):
+                rotulo = "Linhas de {} ({:.2f} m)".format(
+                    "plantio" if classe == "Plantio" else "pulverização", passo
+                )
+                camada, _gpkg, erro = gerar_linhas_operacionais(
+                    extent, pasta_execucao, authid=authid,
+                    espacamento_m=passo, angulo_graus=90.0, classe=classe,
+                    nome_camada=rotulo,
+                )
+                if erro:
+                    erros.append("{}: {}".format(classe, erro))
+                elif camada is not None:
+                    self._adicionar_camada_ao_projeto(camada)
+                    camadas.append(camada)
+        except Exception as exc:  # noqa: BLE001 — mensagem ao usuário
+            self._set_status("Status: falha ao gerar as linhas operacionais.")
+            QtWidgets.QMessageBox.critical(
+                self, "Erro nas Linhas Operacionais",
+                "Não foi possível gerar as linhas:\n{}".format(exc),
+            )
+            return
+        n_linhas = 0
+        for camada in camadas:
+            try:
+                n_linhas += int(camada.featureCount())
+            except Exception:
+                pass
+        self._registrar_saidas(linhas={
+            "quantidade": n_linhas or None,
+            "espacamento_m": float(passo),
+            "classes": ["Plantio", "Pulverização"],
+        })
+        if not camadas:
+            self._set_status("Status: falha ao gerar as linhas operacionais.")
+            QtWidgets.QMessageBox.warning(
+                self, "Linhas Operacionais",
+                "As linhas não puderam ser geradas:\n- {}".format(
+                    "\n- ".join(erros) or "erro desconhecido"
+                ),
+            )
+        elif erros:
+            self._set_status("Status: linhas operacionais geradas com avisos.")
+            QtWidgets.QMessageBox.warning(
+                self, "Linhas Operacionais (geradas com avisos)",
+                "{} linha(s) criada(s). Avisos:\n- {}".format(
+                    n_linhas, "\n- ".join(erros)
+                ),
+            )
+        else:
+            self._set_status(
+                "Status: {} linha(s) criada(s) com espaçamento de {:.2f} m.".format(
+                    n_linhas, passo
+                )
+            )
+            QtWidgets.QMessageBox.information(
+                self, "Linhas Operacionais geradas",
+                "{} linha(s) de plantio/pulverização adicionadas ao projeto "
+                "(espaçamento {:.2f} m). Os totais entram no carimbo do próximo "
+                "relatório de vegetação.".format(n_linhas, passo),
+            )
+
+    def detectar_daninhas_agora(self):
+        preparado = self._preparar_vetorial("detectar plantas daninhas")
+        if preparado is None:
+            return
+        indice, array, extent, authid, pasta_execucao = preparado
+        self._set_status("Status: procurando manchas anômalas (possíveis daninhas)...")
+        QtWidgets.QApplication.processEvents()
+        try:
+            camada, total_ha, aviso = detectar_daninhas(
+                array, extent, pasta_execucao, authid=authid
+            )
+        except Exception as exc:  # noqa: BLE001 — mensagem ao usuário
+            self._set_status("Status: falha na detecção de plantas daninhas.")
+            QtWidgets.QMessageBox.critical(
+                self, "Erro na Detecção de Daninhas",
+                "Não foi possível detectar as plantas daninhas:\n{}".format(exc),
+            )
+            return
+        if aviso:
+            self._set_status("Status: falha na detecção de plantas daninhas.")
+            QtWidgets.QMessageBox.warning(self, "Detecção de Daninhas", aviso)
+            return
+        if camada is None:
+            self._set_status(
+                "Status: nenhuma anomalia detectada para o índice {}.".format(
+                    ROTULOS_INDICES.get(indice, indice.upper())
+                )
+            )
+            QtWidgets.QMessageBox.information(
+                self, "Detecção de Daninhas",
+                "Nenhuma mancha anômala foi detectada no índice {} — não há "
+                "indício de plantas daninhas nesta passagem.".format(
+                    ROTULOS_INDICES.get(indice, indice.upper())
+                ),
+            )
+            return
+        self._adicionar_camada_ao_projeto(camada)
+        n_poly = 0
+        try:
+            n_poly = int(camada.featureCount())
+        except Exception:
+            pass
+        self._registrar_saidas(daninhas={
+            "area_ha": total_ha,
+            "n_poligonos": n_poly or None,
+        })
+        self._set_status(
+            "Status: detecção concluída — {} mancha(s), {:.2f} ha.".format(
+                n_poly, float(total_ha or 0.0)
+            )
+        )
+        QtWidgets.QMessageBox.information(
+            self, "Detecção de Daninhas concluída",
+            "{} mancha(s) de possível planta daninha (total {:.2f} ha) "
+            "adicionadas ao projeto. O total entra no carimbo do próximo "
+            "relatório de vegetação.".format(n_poly, float(total_ha or 0.0)),
+        )
+
+    # ------------------------------------------------------------------
+    # Cultura cadastrada / NoData (v1.4.0)
+    # ------------------------------------------------------------------
+    def _cultura_cadastrada(self):
+        """Cultura registrada no cadastro do talhão, quando acessível.
+
+        O cadastro de talhões vem do Painel Web; quando o diálogo pai o
+        expõe (dict talhao → cultura ou campo texto/combo), é usado para
+        pré-selecionar a cultura e para o aviso de divergência no PDF.
+        """
+        try:
+            talhao = self.dlg.txt_talha.text().strip()
+        except Exception:
+            talhao = ""
+        cadastros = getattr(self.dlg, "talhoes_cadastrados", None)
+        if isinstance(cadastros, dict) and talhao and talhao in cadastros:
+            dados = cadastros.get(talhao)
+            cultura = None
+            if isinstance(dados, dict):
+                cultura = dados.get("cultura")
+            elif isinstance(dados, str):
+                cultura = dados
+            if isinstance(cultura, str) and cultura.strip():
+                return cultura.strip()
+        for attr in ("combo_cultura_talhao", "txt_cultura_talhao"):
+            campo = getattr(self.dlg, attr, None)
+            if campo is None:
+                continue
+            try:
+                texto = (
+                    campo.currentText() if hasattr(campo, "currentText")
+                    else campo.text()
+                )
+            except Exception:
+                continue
+            if isinstance(texto, str) and texto.strip():
+                return texto.strip()
+        return None
+
+    def _pre_selecionar_cultura(self):
+        """Pré-seleciona a cultura cadastrada do talhão no combo (v1.4.0)."""
+        try:
+            cadastrada = self._cultura_cadastrada()
+            if not cadastrada:
+                return
+            idx = self.combo_cultura.findText(cadastrada)
+            if idx >= 0:
+                self.combo_cultura.setCurrentIndex(idx)
+            else:
+                self.combo_cultura.setEditText(cadastrada)
+        except Exception:
+            pass  # pré-seleção é melhor-esforço
+
+    def _nodata_percentual(self, indice):
+        """Percentual de pixels NoData do array do índice (v1.4.0)."""
+        array, _extent, _authid = self._dados_indice_atual(indice)
+        if array is None:
+            return None
+        try:
+            arr = np.asarray(array, dtype=np.float32)
+            if arr.size == 0:
+                return None
+            return float(
+                np.count_nonzero(~np.isfinite(arr)) / arr.size * 100.0
+            )
+        except Exception:
+            return None
+
+    def _totais_poligonizacao(self):
+        """Totais da última poligonização (dict p/ o carimbo do PDF)."""
+        resultado = self.ultima_poligonizacao or {}
+        if not resultado:
+            return None
+        afetada = (resultado.get("afetada") or (None, None))[1]
+        nao_afetada = (resultado.get("nao_afetada") or (None, None))[1]
+        if afetada is None and nao_afetada is None:
+            return None
+        return {"afetada_ha": afetada, "nao_afetada_ha": nao_afetada}
 
     # ------------------------------------------------------------------
     # (d) Compartilhar PDF no Painel Web (v1.3.1)
