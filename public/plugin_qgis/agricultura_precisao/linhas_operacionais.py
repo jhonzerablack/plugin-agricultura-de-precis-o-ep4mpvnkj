@@ -50,7 +50,7 @@ from qgis.core import (
     QgsVectorLayer,
 )
 
-from .qt_compat import UNIDADE_GRAUS, UNIDADE_METROS
+from .qt_compat import GEOM_LINHA, UNIDADE_GRAUS, UNIDADE_METROS
 from .terreno import _ler_mde
 
 COR_PLANTIO = "#1a9641"  # verde-escuro
@@ -277,7 +277,13 @@ def _comprimento(pontos):
 
 
 def _gerar_geometrias(poligono_m, ang_graus, passo, mde_ctx):
-    """Linhas da área útil: [(lista_de_pontos, comprimento_m), ...].
+    """Linhas da área útil: (linhas, tentadas, candidatas).
+
+    linhas     = [(lista_de_pontos, comprimento_m), ...];
+    tentadas   = sementes varridas (passo a passo do espaçamento);
+    candidatas = sementes cujo recorte no polígono deu uma linha válida —
+                 diferença grande entre os dois números indica polígono/área
+                 incompatível com a varredura.
 
     Varre o polígono perpendicular à direção escolhida; cada semente é
     curvada pelo MDE (quando disponível) ou permanece a reta recortada.
@@ -292,17 +298,32 @@ def _gerar_geometrias(poligono_m, ang_graus, passo, mde_ctx):
     passo_m = max(0.25, min(float(passo), 2.0))  # refinamento da curva
 
     saida = []
+    tentadas = 0
+    candidatas = 0
     t = -alcance
     while t <= alcance:
+        tentadas += 1
         px, py = cx - dy * t, cy + dx * t
         semente = QgsGeometry.fromPolylineXY([
             QgsPointXY(px - dx * comprimento, py - dy * comprimento),
             QgsPointXY(px + dx * comprimento, py + dy * comprimento),
         ])
         cortada = semente.intersection(poligono_m)
-        if cortada.isEmpty() or cortada.type() != 1:  # 1 = linha
+        # QGIS 4.x: type() devolve o enum escoped Qgis.GeometryType, que NÃO
+        # compara com int cru (comparar com 1 descartava TODAS as linhas no
+        # QGIS 4.2 — era a causa do "nenhuma linha gerada" mesmo com bordadura
+        # pequena e CRS métrico). Comparar sempre com GEOM_LINHA do qt_compat.
+        if cortada.isEmpty():
             t += passo
             continue
+        try:
+            eh_linha = cortada.type() == GEOM_LINHA
+        except Exception:
+            eh_linha = True  # build sem .type(): aceita e deixa o recorte falar
+        if not eh_linha:
+            t += passo
+            continue
+        candidatas += 1
         vertices = [(v.x(), v.y()) for v in cortada.vertices()]
         if len(vertices) < 2:
             t += passo
@@ -331,7 +352,7 @@ def _gerar_geometrias(poligono_m, ang_graus, passo, mde_ctx):
         if comp >= passo:  # descarta fragmentos minúsculos
             saida.append((pontos, comp))
         t += passo
-    return saida
+    return saida, tentadas, candidatas
 
 
 # ---------------------------------------------------------------------------
@@ -464,9 +485,19 @@ def gerar_linhas_operacionais(
     if crs_metros is None or not crs_metros.isValid() or crs_metros.mapUnits() != (
         UNIDADE_METROS
     ):
+        # fallback: projeta para UTM 22S (o CRS padrão dos voos no Brasil).
+        # Nunca 4326: com graus, o passo de espaçamento/bordadura em "metros"
+        # viraria graus (~111 km) e o buffer interno consumiria a área toda
+        # na primeira iteração do laço (a origem do "nenhuma linha gerada"
+        # em CRS geográfico).
         crs_metros = QgsCoordinateReferenceSystem("EPSG:31982")
     if not crs_metros.isValid():
-        crs_metros = QgsCoordinateReferenceSystem("EPSG:4326")
+        return None, [
+            "nenhum CRS métrico disponível nesta instalação do QGIS (nem o "
+            "EPSG:31982) — instale o banco de SRIDs do QGIS (Menu Preferências/"
+            "Options) e tente de novo; sem CRS métrico o espaçamento em metros "
+            "não pode ser respeitado."
+        ]
     authid_metros = crs_metros.authid() or authid
     transf_volta = None
     if crs_fonte and crs_fonte.isValid() and crs_fonte.authid() != authid_metros:
@@ -493,12 +524,40 @@ def gerar_linhas_operacionais(
     except Exception as exc:  # noqa: BLE001 — mensagem ao usuário
         return None, ["GDAL/OGR indisponível nesta instalação do QGIS ({})".format(exc)]
 
-    linhas_plantio = _gerar_geometrias(poligono_m, angulo_graus, passo, mde_ctx)
-    linhas_pulv = _gerar_geometrias(
+    linhas_plantio, tentadas_p, candidatas_p = _gerar_geometrias(
+        poligono_m, angulo_graus, passo, mde_ctx
+    )
+    linhas_pulv, tentadas_s, candidatas_s = _gerar_geometrias(
         poligono_m, angulo_graus, ESPACAMENTO_PULVERIZACAO_M, mde_ctx
     )
     if not linhas_plantio and not linhas_pulv:
-        return None, ["nenhuma linha coube na área útil — verifique a extensão da talha"]
+        # Diagnóstico numérico real (extensão, área útil, tentativas) em vez
+        # do genérico "verifique a bordadura e a extensão": com estes números o
+        # usuário vê se a bordadura consumiu a área, se a varredura nem tentou
+        # linhas (extensão/CRS errado) ou se as tentativas não recortaram nada.
+        caixa = poligono_m.boundingBox()
+        area_util_ha = poligono_m.area() / 10000.0
+        area_total_ha = (xmax_m - xmin_m) * (ymax_m - ymin_m) / 10000.0
+        erros.append(
+            "Nenhuma linha pôde ser gerada — diagnóstico: extensão do talhão "
+            "{:.1f} × {:.1f} m (área total {:.2f} ha) em {}; área útil após a "
+            "bordadura de {:.1f} m: {:.2f} ha ({}); espaçamento do plantio "
+            "{:.2f} m; linhas varridas: plantio {} ({} válidas), pulverização "
+            "{} ({} válidas). {}".format(
+                xmax_m - xmin_m, ymax_m - ymin_m, area_total_ha, authid_metros,
+                bordadura, area_util_ha,
+                "bordadura consumiu a área útil"
+                if area_util_ha <= 0.0001
+                else "área útil OK",
+                passo, tentadas_p, candidatas_p, tentadas_s, candidatas_s,
+                "Se a área útil está OK e as linhas varridas são dezenas, "
+                "reporte o erro ao suporte."
+                if tentadas_p > 0
+                else "A varredura nem começou — a extensão da talha está "
+                "vazia ou invertida (xmin≥xmax ou ymin≥ymax).",
+            )
+        )
+        return None, erros
 
     # Gravação: as DUAS camadas entram no MESMO GeoPackage ANTES de qualquer
     # registro no projeto (o QGIS prende o .gpkg aberto no Windows quando a
@@ -507,10 +566,12 @@ def gerar_linhas_operacionais(
     if erro:
         return None, [erro]
     srs = None
-    if authid:
+    if authid_metros:
+        # O SRS do GeoPackage é o CRS MÉTRICO das coordenadas gravadas
+        # (authid_metros) — nunca o CRS de origem (a extensão foi reprojectada).
         srs = osr.SpatialReference()
         try:
-            srs.SetFromUserInput(authid)
+            srs.SetFromUserInput(authid_metros)
         except Exception:
             srs = None
 
@@ -519,6 +580,10 @@ def gerar_linhas_operacionais(
         ("linhas_pulverizacao", "Pulverização", ESPACAMENTO_PULVERIZACAO_M, linhas_pulv),
     )
     totais = {}
+    erros_classe = {
+        "Plantio": (tentadas_p, candidatas_p),
+        "Pulverização": (tentadas_s, candidatas_s),
+    }
     for nome_ogr, classe, passo_classe, linhas in especificacoes:
         camada_ogr = _camada_ogr_limpa(ds_vec, nome_ogr, srs)
         if camada_ogr is None:
@@ -529,6 +594,17 @@ def gerar_linhas_operacionais(
         )
         camada_ogr = None
         totais[classe] = (n, total)
+        if n == 0:
+            tentadas, candidatas = erros_classe[classe]
+            avisos.append(
+                "{}: nenhuma linha gerada — diagnóstico: linhas varridas {}, "
+                "recortes válidos na área útil {}, geradas 0; espaçamento "
+                "{:.2f} m; bordadura {:.1f} m (área útil {:.2f} ha).".format(
+                    classe, tentadas, candidatas, passo_classe,
+                    bordadura, poligono_m.area() / 10000.0,
+                )
+            )
+            continue
     ds_vec = None  # fecha o arquivo ANTES de registrar as camadas no QGIS
 
     resultado = {"gpkg": caminho_gpkg, "plantio": None, "pulverizacao": None, "avisos": avisos}
@@ -539,11 +615,7 @@ def gerar_linhas_operacionais(
     chaves = {"Plantio": "plantio", "Pulverização": "pulverizacao"}
     for classe, (n, total) in totais.items():
         if n == 0:
-            avisos.append(
-                "{}: nenhuma linha gerada — verifique a bordadura e a extensão "
-                "do talhão.".format(classe)
-            )
-            continue
+            continue  # o aviso com diagnóstico numérico já foi registrado acima
         nome_camada = nomes_qgis[classe]
         camada = QgsVectorLayer(
             "{}|layername={}".format(caminho_gpkg, nome_ogr_da(chaves[classe])), nome_camada

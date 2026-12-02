@@ -1131,8 +1131,9 @@ class SecaoVegetacao(QtWidgets.QWidget):
             self._set_status("Status: falha ao gerar as linhas operacionais.")
             QtWidgets.QMessageBox.warning(
                 self, "Linhas Operacionais",
-                "As linhas não puderam ser geradas:\n- {}\n\nDica: verifique a "
-                "extensão da talha, o espaçamento e a bordadura informados "
+                "As linhas não puderam ser geradas:\n- {}\n\nDica: confira os "
+                "números do diagnóstico acima — extensão e área útil após a "
+                "bordadura, espaçamento e quantas linhas foram varridas "
                 "(a bordadura não pode consumir toda a área).".format(
                     "\n- ".join(erros) or "erro desconhecido"
                 ),

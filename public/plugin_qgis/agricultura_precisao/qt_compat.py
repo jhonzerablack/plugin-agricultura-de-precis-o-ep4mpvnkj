@@ -99,6 +99,13 @@ UNIDADE_GRAUS = _resolver(
     (_Qgis, "DistanceUnit.Degrees"),
     (_QgsUnitTypes, "DistanceDegrees"),
 )
+# Rede de segurança (builds sem os dois nomes acima): valores legados do
+# QgsUnitTypes — metros = 0, graus = 6. Nunca deixar None, senão a checagem
+# de CRS métrico dos módulos (ex.: linhas_operacionais) decide errado.
+if UNIDADE_METROS is None:
+    UNIDADE_METROS = 0  # QgsUnitTypes.DistanceMeters
+if UNIDADE_GRAUS is None:
+    UNIDADE_GRAUS = 6  # QgsUnitTypes.DistanceDegrees
 
 # Layout de impressão
 PAGINA_PAISAGEM = _resolver(
@@ -159,6 +166,17 @@ GEOM_POLIGONO = _resolver(
     (_Qgis, "GeometryType.Polygon"),
     (_QgsWkbTypes, "PolygonGeometry"),
 )
+GEOM_LINHA = _resolver(
+    (_Qgis, "GeometryType.Line"),
+    (_QgsWkbTypes, "LineGeometry"),
+)
+
+# Tipo de geometria "linha" para comparar com QgsGeometry.type(). No QGIS
+# 3.30+/4.x o método devolve o enum escoped Qgis.GeometryType, que NÃO
+# compara com int cru (um `geom.type() != 1` descartava TODAS as linhas no
+# QGIS 4.2 — bug das Linhas Operacionais); no 3.x antigo devolve o int de
+# QgsWkbTypes (LineGeometry = 1). Usar SEMPRE GEOM_LINHA/GEOM_POLIGONO,
+# nunca números crus.
 
 # Shader de raster: no QGIS 4.x (PyQt6/sip atual) o construtor de QgsRasterShader
 # não aceita mais a função de shader como argumento (erro "argument 1 has

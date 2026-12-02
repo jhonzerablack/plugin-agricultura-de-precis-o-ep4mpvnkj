@@ -1,5 +1,17 @@
 # Plugin Agricultura de Precisão para QGIS 3.x / 4.x (v1.4.0)
 
+> **Correções da v1.4.0 (patch 3)**: **Linhas Operacionais** no **QGIS 4.2**
+> gerava **zero linhas** (plantio e pulverização) mesmo com bordadura de 3 m e
+> CRS métrico: o recorte de cada semente era comparado com `type() != 1` (int
+> cru), mas no QGIS 4.x `QgsGeometry.type()` devolve o **enum escoped**
+> `Qgis.GeometryType`, que nunca é igual ao inteiro — TODAS as linhas eram
+> descartadas. A comparação agora usa `GEOM_LINHA` do `qt_compat` (compatível
+> com 3.x e 4.x). Quando nenhuma linha puder ser gerada, o aviso mostra o
+> **diagnóstico numérico** em português: extensão e CRS do talhão, área total
+> e área útil após a bordadura (ha), espaçamento, linhas varridas e recortes
+> válidos de plantio e pulverização — sem mais "verifique a bordadura e a
+> extensão" genérico.
+
 > **Correções da v1.4.0 (patch 2)**: **Linhas Operacionais** — as linhas de
 > pulverização não falham mais com "A file system object called
 > '...linhas_operacionais.gpkg' already exists" (o GeoPackage é recriado com
@@ -9,6 +21,18 @@
 > **bordadura sem plantio nas margens** do talhão (3 m padrão, configurável na
 > janela antes de gerar; as duas camadas — "Linhas de plantio" e "Linhas de
 > pulverização" — continuam saindo com o comprimento total no aviso).
+
+> **Correções da v1.4.0 (patch 3)**: **Linhas Operacionais** no **QGIS 4.2**
+> gerava **zero linhas** (plantio e pulverização) mesmo com bordadura de 3 m e
+> CRS métrico (EPSG:31982): o recorte de cada semente era comparado com
+> `type() != 1` (inteiro cru), mas no QGIS 4.x `QgsGeometry.type()` devolve o
+> **enum escoped** `Qgis.GeometryType`, que nunca é igual ao inteiro — TODAS as
+> linhas eram descartadas. A comparação agora usa `GEOM_LINHA` do `qt_compat`
+> (compatível com 3.x e 4.x). Quando nenhuma linha puder ser gerada, o aviso
+> traz o **diagnóstico numérico** em português: extensão e CRS do talhão, área
+> total e área útil após a bordadura (ha), espaçamento, linhas varridas e
+> recortes válidos de plantio e pulverização — sem mais "verifique a bordadura
+> e a extensão" genérico.
 
 > **Correções da v1.4.0 (patch)**: **Linhas Operacionais** voltou a funcionar no
 > QGIS 3.x (o retângulo de recorte era montado com 4 floats soltos em vez de um
