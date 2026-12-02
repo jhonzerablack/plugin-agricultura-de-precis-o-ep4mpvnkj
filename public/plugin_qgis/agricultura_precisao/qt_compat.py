@@ -46,10 +46,27 @@ _QMetaType = getattr(QtCore, "QMetaType", None)
 _QVariant = getattr(QtCore, "QVariant", None)
 _QDialogButtonBox = QtWidgets.QDialogButtonBox
 
-# Botões padrão da caixa de diálogo
+# Botões padrão da caixa de diálogo. No Qt6/QGIS 4 os enums viraram scoped
+# (QDialogButtonBox.StandardButton.Ok) e o nome curto deixou de existir —
+# usar SEMPRE estes, nunca QtWidgets.QDialogButtonBox.Ok direto.
 BOTAO_FECHAR = _resolver(
     (_QDialogButtonBox, "StandardButton.Close"),
     (_QDialogButtonBox, "Close"),
+)
+BOTAO_OK = _resolver(
+    (_QDialogButtonBox, "StandardButton.Ok"),
+    (_QDialogButtonBox, "Ok"),
+)
+BOTAO_CANCELAR = _resolver(
+    (_QDialogButtonBox, "StandardButton.Cancel"),
+    (_QDialogButtonBox, "Cancel"),
+)
+
+# Resultado de QDialog.exec() — mesmo caso do Ok/Cancel: scoped no Qt6
+# (QDialog.DialogCode.Accepted), nome curto no Qt5.
+RESULTADO_ACEITO = _resolver(
+    (QtWidgets.QDialog, "DialogCode.Accepted"),
+    (QtWidgets.QDialog, "Accepted"),
 )
 
 # Tipos de campo para QgsField
@@ -77,6 +94,10 @@ UNIDADE_METROS = _resolver(
 UNIDADE_PES = _resolver(
     (_Qgis, "DistanceUnit.Feet"),
     (_QgsUnitTypes, "DistanceFeet"),
+)
+UNIDADE_GRAUS = _resolver(
+    (_Qgis, "DistanceUnit.Degrees"),
+    (_QgsUnitTypes, "DistanceDegrees"),
 )
 
 # Layout de impressão

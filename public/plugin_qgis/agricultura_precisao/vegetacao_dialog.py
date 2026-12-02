@@ -57,7 +57,12 @@ from .mapa_calor import (
 )
 from .plantas_daninhas import detectar_daninhas
 from .poligonizacao import poligonizar_areas
-from .qt_compat import POLICY_INSERIR_NO_TOPO
+from .qt_compat import (
+    BOTAO_CANCELAR,
+    BOTAO_OK,
+    POLICY_INSERIR_NO_TOPO,
+    RESULTADO_ACEITO,
+)
 from .rede import BASE_URL_PADRAO, enviar_arquivo
 from .relatorio_vegetacao import (
     gerar_relatorio_comparativo,
@@ -1062,13 +1067,11 @@ class SecaoVegetacao(QtWidgets.QWidget):
                 combo_mde.addItem("{} (seguir o relevo)".format(cam.name()), cam.id())
         forma.addRow("MDE para seguir o nível do terreno (opcional):", combo_mde)
 
-        botoes = QtWidgets.QDialogButtonBox(
-            QtWidgets.QDialogButtonBox.Ok | QtWidgets.QDialogButtonBox.Cancel
-        )
+        botoes = QtWidgets.QDialogButtonBox(BOTAO_OK | BOTAO_CANCELAR)
         botoes.accepted.connect(caixa.accept)
         botoes.rejected.connect(caixa.reject)
         forma.addRow(botoes)
-        if caixa.exec_() != QtWidgets.QDialog.Accepted:
+        if caixa.exec_() != RESULTADO_ACEITO:
             return
         passo = float(spin_passo.value())
         bordadura = float(spin_bordadura.value())
