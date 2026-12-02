@@ -316,6 +316,9 @@ class PainelTerreno(QtWidgets.QWidget):
                 level=NIVEL_INFO,
             )
         except Exception as exc:  # noqa: BLE001 — mensagem ao usuário
+            from .qt_compat import registrar_erro
+
+            registrar_erro("Falha na análise de terreno", exc)
             self.progresso.setValue(0)
             self.lbl_status.setText("Status: falha na análise.")
             QtWidgets.QMessageBox.critical(
@@ -367,6 +370,9 @@ class PainelTerreno(QtWidgets.QWidget):
                 formato=formato,
             )
         except Exception as exc:  # noqa: BLE001 — mensagem ao usuário
+            from .qt_compat import registrar_erro
+
+            registrar_erro("Falha ao exportar relatórios de terreno", exc)
             QtWidgets.QMessageBox.critical(
                 self,
                 "Erro na Exportação",

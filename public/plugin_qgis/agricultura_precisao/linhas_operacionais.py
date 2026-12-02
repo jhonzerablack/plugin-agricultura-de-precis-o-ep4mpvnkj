@@ -50,6 +50,7 @@ from qgis.core import (
     QgsVectorLayer,
 )
 
+from .qt_compat import UNIDADE_GRAUS, UNIDADE_METROS
 from .terreno import _ler_mde
 
 COR_PLANTIO = "#1a9641"  # verde-escuro
@@ -140,7 +141,7 @@ def _preparar_mde(camada_mde, crs_linhas):
 
     fator_m = 1.0
     try:
-        if crs_mde and crs_mde.isValid() and crs_mde.mapUnits() == QgsUnitTypes.DistanceDegrees:
+        if crs_mde and crs_mde.isValid() and crs_mde.mapUnits() == UNIDADE_GRAUS:
             fator_m = 111320.0  # 1 grau ≈ 111,32 km — amostragem aproximada
     except Exception:
         pass
@@ -461,7 +462,7 @@ def gerar_linhas_operacionais(
     crs_fonte = QgsCoordinateReferenceSystem(authid) if authid else None
     crs_metros = crs_fonte
     if crs_metros is None or not crs_metros.isValid() or crs_metros.mapUnits() != (
-        QgsUnitTypes.DistanceMeters
+        UNIDADE_METROS
     ):
         crs_metros = QgsCoordinateReferenceSystem("EPSG:31982")
     if not crs_metros.isValid():

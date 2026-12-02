@@ -36,7 +36,8 @@ from qgis.core import (
     QgsSingleSymbolRenderer,
     QgsVectorLayer,
 )
-from qgis.PyQt.QtCore import QVariant
+
+from .qt_compat import TIPO_DOUBLE
 
 CLASSES = (
     # (chave, rotulo, condição, cor de contorno, preenchimento)
@@ -171,7 +172,7 @@ def _carregar_camada_poligonos(caminho_gpkg, nome_tabela, nome_camada, cor, wkbs
         from qgis.core import QgsVectorLayerEditBuffer  # noqa: F401
 
         ok_campo = camada.dataProvider().addAttributes(
-            [QgsField("area_ha", QVariant.Double, len=12, prec=4)]
+            [QgsField("area_ha", TIPO_DOUBLE, len=12, prec=4)]
         )
         camada.updateFields()
     except Exception:
@@ -210,6 +211,9 @@ def _carregar_camada_poligonos(caminho_gpkg, nome_tabela, nome_camada, cor, wkbs
         camada.setRenderer(QgsSingleSymbolRenderer(simbolo))
         camada.triggerRepaint()
     except Exception:
+        from .qt_compat import registrar_erro
+
+        registrar_erro("Falha ao gravar áreas nos polígonos " + nome_camada)
         camada.setName(nome_camada)
         try:
             camada.rollBack()

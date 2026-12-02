@@ -62,6 +62,8 @@ from .qt_compat import (
     BOTAO_OK,
     POLICY_INSERIR_NO_TOPO,
     RESULTADO_ACEITO,
+    executar_dialogo,
+    registrar_erro,
 )
 from .rede import BASE_URL_PADRAO, enviar_arquivo
 from .relatorio_vegetacao import (
@@ -393,6 +395,7 @@ class SecaoVegetacao(QtWidgets.QWidget):
                 amostra=600,
             )
         except Exception as exc:  # noqa: BLE001 — mensagem ao usuário
+            registrar_erro("Falha ao gerar o mapa de calor", exc)
             self._set_status("Status: falha ao gerar o mapa de calor.")
             QtWidgets.QMessageBox.critical(
                 self,
@@ -778,6 +781,7 @@ class SecaoVegetacao(QtWidgets.QWidget):
                 voos_sessao=voos_sessao,
             )
         except Exception as exc:  # noqa: BLE001 — mensagem ao usuário
+            registrar_erro("Falha no relatório comparativo", exc)
             self._set_status("Status: falha ao gerar o relatório comparativo.")
             QtWidgets.QMessageBox.critical(
                 self,
@@ -886,6 +890,7 @@ class SecaoVegetacao(QtWidgets.QWidget):
                 saidas_vetoriais=self.saidas_vetoriais,
             )
         except Exception as exc:  # noqa: BLE001 — mensagem ao usuário
+            registrar_erro("Falha ao exportar o relatório de vegetação", exc)
             self._set_status("Status: falha ao exportar o relatório de vegetação.")
             QtWidgets.QMessageBox.critical(
                 self,
@@ -973,6 +978,7 @@ class SecaoVegetacao(QtWidgets.QWidget):
                 array, extent, pasta_execucao, authid=authid
             )
         except Exception as exc:  # noqa: BLE001 — mensagem ao usuário
+            registrar_erro("Falha ao poligonizar as áreas", exc)
             self._set_status("Status: falha ao poligonizar as áreas.")
             QtWidgets.QMessageBox.critical(
                 self, "Erro na Poligonização",
@@ -1071,7 +1077,7 @@ class SecaoVegetacao(QtWidgets.QWidget):
         botoes.accepted.connect(caixa.accept)
         botoes.rejected.connect(caixa.reject)
         forma.addRow(botoes)
-        if caixa.exec_() != RESULTADO_ACEITO:
+        if executar_dialogo(caixa) != RESULTADO_ACEITO:
             return
         passo = float(spin_passo.value())
         bordadura = float(spin_bordadura.value())
@@ -1086,6 +1092,7 @@ class SecaoVegetacao(QtWidgets.QWidget):
                 bordadura_m=bordadura, camada_mde=camada_mde,
             )
         except Exception as exc:  # noqa: BLE001 — mensagem ao usuário
+            registrar_erro("Falha ao gerar linhas operacionais", exc)
             self._set_status("Status: falha ao gerar as linhas operacionais.")
             QtWidgets.QMessageBox.critical(
                 self, "Erro nas Linhas Operacionais",
@@ -1172,6 +1179,7 @@ class SecaoVegetacao(QtWidgets.QWidget):
                 array, extent, pasta_execucao, authid=authid
             )
         except Exception as exc:  # noqa: BLE001 — mensagem ao usuário
+            registrar_erro("Falha na detecção de plantas daninhas", exc)
             self._set_status("Status: falha na detecção de plantas daninhas.")
             QtWidgets.QMessageBox.critical(
                 self, "Erro na Detecção de Daninhas",

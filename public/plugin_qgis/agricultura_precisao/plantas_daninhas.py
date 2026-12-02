@@ -27,6 +27,7 @@ import os
 
 import numpy as np
 from qgis.core import (
+    QgsCoordinateReferenceSystem,
     QgsFeature,
     QgsField,
     QgsFillSymbol,
@@ -35,10 +36,64 @@ from qgis.core import (
     QgsSingleSymbolRenderer,
     QgsVectorLayer,
 )
-from qgis.PyQt.QtCore import QVariant
+
+from .qt_compat import TIPO_DOUBLE, UNIDADE_GRAUS
 
 COR_DANINHA = "255,140,0,120"  # laranja semitransparente
 CONTORNO_DANINHA = "#ff8c00"
+
+# Aproximação p/ CRS geográfico (graus): 1 grau de latitude ≈ 111,32 km.
+METROS_POR_GRAU = 111320.0
+
+
+def _area_pixel_m2(extent_tupla, shape, authid):
+    """Área de UM pixel em m², a partir da extensão e do grid da máscara.
+
+    Em CRS métrico (metros): largura_m × altura_m direto. Em CRS geográfico
+    (graus): converte com a aproximação 1° ≈ 111 320 m, com fator cos(lat)
+    na largura (graus de longitude encolhem perto dos polos). Retorna 0.0
+    quando não dá para calcular — quem chama decide o aviso.
+    """
+    try:
+        xmin, ymin, xmax, ymax = (float(v) for v in extent_tupla)
+        h, w = shape
+        if h <= 0 or w <= 0 or xmax <= xmin or ymax <= ymin:
+            return 0.0
+        largura_unid = (xmax - xmin) / w
+        altura_unid = (ymax - ymin) / h
+        eh_geografico = False
+        lat_media = 0.0
+        try:
+            crs = QgsCoordinateReferenceSystem(authid) if authid else None
+            if crs is not None and crs.isValid():
+                eh_geografico = bool(crs.isGeographic())
+                # centro do recorte, para o fator de cos(lat)
+                lat_media = (ymax + ymin) / 2.0
+        except Exception:
+            eh_geografico = False
+        if eh_geografico:
+            largura_m = largura_unid * METROS_POR_GRAU * max(
+                0.0, np.cos(np.deg2rad(lat_media))
+            )
+            altura_m = altura_unid * METROS_POR_GRAU
+            return abs(largura_m * altura_m)
+        return abs(largura_unid * altura_unid)
+    except Exception:
+        return 0.0
+
+
+def _area_ha_segura(wkb, authid):
+    """Área da feição em ha (geometria real) via poligonizacao; 0.0 se falhar.
+
+    Nunca levanta: quem chama tem fallback por contagem de pixels × área
+    do pixel — o "0,00 ha" só pode aparecer quando a área é realmente ~0.
+    """
+    try:
+        from .poligonizacao import _area_ha_de_wkb
+
+        return float(_area_ha_de_wkb(wkb, authid) or 0.0)
+    except Exception:
+        return 0.0
 
 
 def _media_desvio_local(arr, meia_janela=2):
@@ -188,19 +243,32 @@ def detectar_daninhas(
     if not camada.isValid():
         return None, None, "camada de plantas daninhas criada, mas inválida no QGIS"
 
+    # Área do pixel em m² (fallback da área por geometria e do total por
+    # contagem): em CRS métrico é |pixel_x * pixel_y|; em graus, a conversão
+    # aproximada 1° ≈ 111 320 m (com fator de cos(lat) na largura).
+    px_m2 = _area_pixel_m2(
+        extent_tupla, masc.shape, authid
+    )
+    if px_m2 <= 0:
+        px_m2 = _area_pixel_m2(extent_tupla, masc.shape, "")
+
     total_ha = 0.0
+    areas_por_pixel = []
     try:
         ok_campo = camada.dataProvider().addAttributes(
-            [QgsField("area_ha", QVariant.Double, len=12, prec=4)]
+            [QgsField("area_ha", TIPO_DOUBLE, len=12, prec=4)]
         )
         camada.updateFields()
         idx = camada.fields().indexOf("area_ha") if ok_campo else -1
         camada.startEditing()
         for wkb in wkbs:
-            from .poligonizacao import _area_ha_de_wkb
-
-            area_ha = _area_ha_de_wkb(wkb, camada.crs().authid())
+            area_ha = _area_ha_segura(wkb, camada.crs().authid())
+            if area_ha <= 0 and px_m2 > 0:
+                # geometria sem área utilizável: cai para n_pixels × área
+                n_px = int((masc == 1).sum()) or 1
+                area_ha = px_m2 * n_px / 10000.0
             total_ha += area_ha
+            areas_por_pixel.append(area_ha)
             feat = QgsFeature(camada.fields())
             feat.setGeometry(QgsGeometry.fromWkb(wkb))
             if idx >= 0:
@@ -222,10 +290,21 @@ def detectar_daninhas(
         camada.setRenderer(QgsSingleSymbolRenderer(simbolo))
         camada.triggerRepaint()
     except Exception:
+        from .qt_compat import registrar_erro
+
+        registrar_erro("Falha ao gravar áreas nas manchas de plantas daninhas")
         try:
             camada.rollBack()
         except Exception:
             pass
+
+    if total_ha <= 0 and px_m2 > 0:
+        # Última linha de defesa contra "3903 mancha(s), 0,00 ha": mesmo que
+        # TODA a etapa de atributos tenha falhado, o total sai pela contagem
+        # de pixels da máscara × área do pixel (o vetor fica no GPKG).
+        n_px_total = int((masc == 1).sum())
+        if n_px_total > 0:
+            total_ha = px_m2 * n_px_total / 10000.0
 
     QgsProject.instance().addMapLayer(camada, True)
     return camada, total_ha, ""

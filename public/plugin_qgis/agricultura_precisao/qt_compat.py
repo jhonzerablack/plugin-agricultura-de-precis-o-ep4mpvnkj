@@ -316,3 +316,38 @@ def envolver_em_scroll(conteudo):
     if conteudo is not None:
         area.setWidget(conteudo)
     return area
+
+
+# Nível crítico do registro de mensagens (aba "Erro Python" do QGIS):
+# scoped no Qt6/QGIS 4 (Qgis.MessageLevel.Critical), nome curto no Qt5.
+NIVEL_CRITICO = _resolver(
+    (_Qgis, "MessageLevel.Critical"),
+    (_Qgis, "Critical"),
+)
+
+
+def registrar_erro(contexto, exc=None):
+    """Registra o traceback COMPLETO no QgsMessageLog, aba "Erro Python".
+
+    A barra amarela do QGIS só avisa que houve erro — sem o traceback o
+    usuário não consegue reportar a causa (foi o caso do QGIS 4.2: só o
+    log de inicialização chegava). Esta função grava o contexto + pilha
+    completa na aba "Erro Python" e devolve o texto para a caixa de
+    diálogo. Log é melhor-esforço: nunca mascara o erro original.
+    Chamar de dentro de um bloco ``except`` (usa traceback.format_exc()).
+    """
+    import traceback
+
+    from qgis.core import QgsMessageLog
+
+    pilha = traceback.format_exc()
+    texto = "{}\n{}".format(contexto, pilha) if contexto else pilha
+    try:
+        QgsMessageLog.logMessage(
+            texto,
+            "Erro Python",
+            NIVEL_CRITICO if NIVEL_CRITICO is not None else 2,
+        )
+    except Exception:
+        pass  # sem registro de mensagens disponível: segue com o erro
+    return texto
