@@ -1063,7 +1063,9 @@ class SecaoVegetacao(QtWidgets.QWidget):
             self._set_status("Status: falha ao gerar as linhas operacionais.")
             QtWidgets.QMessageBox.critical(
                 self, "Erro nas Linhas Operacionais",
-                "Não foi possível gerar as linhas:\n{}".format(exc),
+                "Não foi possível gerar as linhas de plantio/pulverização — "
+                "verifique a extensão da talha e o espaçamento informado.\n"
+                "Detalhe técnico: {}".format(exc),
             )
             return
         n_linhas = 0
@@ -1121,7 +1123,9 @@ class SecaoVegetacao(QtWidgets.QWidget):
             self._set_status("Status: falha na detecção de plantas daninhas.")
             QtWidgets.QMessageBox.critical(
                 self, "Erro na Detecção de Daninhas",
-                "Não foi possível detectar as plantas daninhas:\n{}".format(exc),
+                "Não foi possível detectar as plantas daninhas — verifique se o "
+                "mapa de calor do índice foi gerado nesta sessão e tente "
+                "novamente.\nDetalhe técnico: {}".format(exc),
             )
             return
         if aviso:

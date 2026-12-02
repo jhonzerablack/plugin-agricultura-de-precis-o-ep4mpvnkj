@@ -55,15 +55,28 @@ def _media_desvio_local(arr, meia_janela=2):
     def _soma_janela(mat):
         """Soma móvel k×k por imagem integral, SEMPRE com a forma de `mat`.
 
-        A imagem integral é maior (k+1) que a saída nas duas dimensões; o
-        recorte das quatro somas precisa sair do MESMO ii (interseção de
-        shapes) — subtrair fatias de tamanhos diferentes era o que gerava o
-        erro de broadcast "operands could not be broadcast together with
-        shapes (596,591) (596,596) (596,591)" no QGIS 3.x.
+        A imagem integral é maior (H+k) que a saída nas duas dimensões e as
+        QUATRO somas precisam sair dela com a MESMA janela do ii — fatias
+        de tamanhos diferentes era o que gerava o erro de broadcast
+        "operands could not be broadcast together with shapes (596,596)
+        (600,596) (596,596)" no QGIS 3.x: com a janela k=5, a fatia
+        ii[k:k+h] perde k-1 linhas do topo e ii[0:h] não, e a soma resultava
+        com h+k-1 linhas. Correção: recorta TUDO com o mesmo padrão
+        s = ii[k:k+h, k:k+w] - ii[0:h, k:k+w] - ii[k:k+h, 0:w] + ii[0:h, 0:w].
         """
-        ii = np.pad(mat, ((1, 0), (1, 0)), mode="constant").cumsum(0).cumsum(1)
         h, w = mat.shape
+        ii = np.pad(mat, ((k, 0), (k, 0)), mode="constant").cumsum(0).cumsum(1)
+        if ii.shape[0] < h + k or ii.shape[1] < w + k:
+            raise ValueError(
+                "imagem integral menor que a janela ({} vs {}x{})".format(
+                    ii.shape, h, w
+                )
+            )
         s = ii[k : k + h, k : k + w].copy()
+        if s.shape != (h, w):
+            raise ValueError(
+                "soma móvel com forma {} em vez de {}x{}".format(s.shape, h, w)
+            )
         s -= ii[0:h, k : k + w]
         s -= ii[k : k + h, 0:w]
         s += ii[0:h, 0:w]
@@ -126,14 +139,21 @@ def detectar_daninhas(
 
     # média/desvio/contagem locais: sempre com a MESMA forma de `arr`
     # (soma móvel corrigida — ver _media_desvio_local).
-    media, desvio, cont = _media_desvio_local(arr, meia_janela=2)
-    if media.shape != arr.shape:
+    try:
+        media, desvio, cont = _media_desvio_local(arr, meia_janela=2)
+    except Exception as exc:  # noqa: BLE001 — mensagem ao usuário
         return None, None, (
-            "matrizes do índice com dimensões diferentes ({}×{} vs {}×{}) "
-            "— regenere o mapa de calor e tente novamente".format(
-                arr.shape[0], arr.shape[1], media.shape[0], media.shape[1]
-            )
+            "falha ao calcular a média local do índice ({}) — "
+            "regenere o mapa de calor e tente novamente".format(exc)
         )
+    for nome, mat in (("média", media), ("desvio", desvio), ("contagem", cont)):
+        if mat.shape != arr.shape:
+            return None, None, (
+                "matrizes do índice com dimensões diferentes ({}×{} vs {}×{} na "
+                "{}) — regenere o mapa de calor e tente novamente".format(
+                    arr.shape[0], arr.shape[1], mat.shape[0], mat.shape[1], nome
+                )
+            )
 
     dif = arr - media
     anomalia = (

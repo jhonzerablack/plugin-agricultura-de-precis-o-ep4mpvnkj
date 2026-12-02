@@ -243,7 +243,24 @@ def gerar_linhas_operacionais(
             feat.SetField("classe", classe)
             feat.SetField("espacamento_m", float(passo))
             feat.SetField("angulo_graus", float(angulo_graus))
-            feat.SetGeometry(ogr.CreateGeometryFromWkb(geom.exportToWkb()))
+            # QgsGeometry não tem exportToWkb (método OGR) — converte pela
+            # representação em pontos: a linha gerada é sempre um segmento
+            # reto de 2 vértices, recriada direto no OGR.
+            vertices = []
+            try:
+                # QGIS 3.x/4.x: itera os pontos da linha sem conversão extra
+                vertices = [(v.x(), v.y()) for v in geom.vertices()]
+            except Exception:
+                vertices = []
+            if not vertices:
+                feat = None
+                continue
+            if len(vertices) == 1:
+                vertices.append(vertices[0])  # degenerada: evita wkb de ponto
+            linha_ogr = ogr.Geometry(ogr.wkbLineString)
+            for x, y in vertices:
+                linha_ogr.AddPoint_2D(float(x), float(y))
+            feat.SetGeometry(linha_ogr)
             camada_ogr.CreateFeature(feat)
             feat = None
         camada_ogr = None

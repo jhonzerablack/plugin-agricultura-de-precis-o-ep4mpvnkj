@@ -2,9 +2,12 @@
 
 > **Correções da v1.4.0 (patch)**: **Linhas Operacionais** voltou a funcionar no
 > QGIS 3.x (o retângulo de recorte era montado com 4 floats soltos em vez de um
-> `QgsRectangle`); **Plantas Daninhas** não falha mais com o erro de broadcast
-> do numpy (a soma móvel da média/desvio local agora recorta a imagem integral
-> com a mesma forma da matriz); e a **janela do plugin** virou redimensionável
+> `QgsRectangle`; e a gravação no GeoPackage usava `QgsGeometry.exportToWkb()`,
+> método que não existe — as linhas agora são recriadas vértice a vértice no
+> OGR); **Plantas Daninhas** não falha mais com o erro de broadcast
+> do numpy (a soma móvel da média/desvio local agora recorta TODAS as quatro
+> somas da imagem integral com a MESMA janela — as ALTURAS divergiam quando a
+> borda do mapa deixava a matriz menor que a janela); e a **janela do plugin** virou redimensionável
 > com **rolagem** (`QScrollArea` nas duas abas) — em telas de notebook, todos
 > os botões do fim (Compartilhar PDF, Cultura/Estágio, Fechar) ficam acessíveis.
 
@@ -19,8 +22,13 @@ Este plugin tem **dois módulos**:
 
 > **Correções na v1.4.0 (patch)**: no QGIS 3.x, **Linhas Operacionais** falhava
 > com "QgsGeometry.fromRect(): argument 1 has unexpected type 'float'" (o
-> retângulo de recorte agora é um `QgsRectangle`) e **Plantas Daninhas** falhava
-> com erro de broadcast do numpy (soma móvel corrigida); a **janela do plugin**
+> retângulo de recorte agora é um `QgsRectangle`) e depois com
+> "'QgsGeometry' object has no attribute 'exportToWkb'" (as linhas agora são
+> gravadas no GeoPackage vértice a vértice, sem conversão WKB do QGIS), e
+> **Plantas Daninhas** falhava com erro de broadcast do numpy ("operands could
+> not be broadcast together with shapes (596,596) (600,596)") — a soma móvel
+> recorta agora as quatro somas com a mesma janela e, se algo divergir, o aviso
+> explica em português pedindo para regenerar o mapa de calor; a **janela do plugin**
 > agora é redimensionável e as abas rolam em `QScrollArea` — em telas de
 > notebook, os botões do fim (Compartilhar PDF, Cultura/Estágio, Fechar) ficam
 > acessíveis.
